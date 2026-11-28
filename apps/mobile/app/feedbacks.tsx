@@ -60,6 +60,8 @@ function FeedbackEntry({ item }: { item: CompletedEvaluation }) {
   const project = useIntraQuery<ProjectDetails>(
     item.team?.project_id ? `/projects/${item.team.project_id}` : undefined,
   );
+  const name = item.project_name ?? project.data?.name;
+  const slug = item.project_slug ?? item.team?.project_id;
   const members = item.correcteds?.length ? item.correcteds : (item.team?.users ?? []);
   const leader = item.team?.users?.find((user) => user.leader) ?? members[0];
   return (
@@ -71,7 +73,7 @@ function FeedbackEntry({ item }: { item: CompletedEvaluation }) {
               <SkeletonBlock width={160} height={20} />
             ) : (
               <Text accessibilityRole="header" style={feedbackStyles.project}>
-                {project.data?.name ?? "Project unavailable"}
+                {name ?? "Project unavailable"}
               </Text>
             )}
           </View>
@@ -84,13 +86,15 @@ function FeedbackEntry({ item }: { item: CompletedEvaluation }) {
                 {item.flag.name.toLowerCase().replace(/\s+/g, "_")}
               </Text>
             )}
-            {item.team?.project_id && leader ? (
+            {slug && leader ? (
               <Link
                 href={{
                   pathname: "/project/[slug]",
-                  params: { slug: String(item.team.project_id), userId: String(leader.id) },
+                  params: item.project_slug
+                    ? { slug: String(slug), owner: leader.login }
+                    : { slug: String(slug), userId: String(leader.id) },
                 }}
-                accessibilityLabel={`Show ${project.data?.name ?? "project"} for ${leader.login}`}
+                accessibilityLabel={`Show ${name ?? "project"} for ${leader.login}`}
                 style={feedbackStyles.show}
               >
                 show
@@ -117,9 +121,10 @@ function FeedbackEntry({ item }: { item: CompletedEvaluation }) {
         </Text>
         <Text style={feedbackStyles.date}>
           {"Scheduled on "}
-          {Number.isFinite(Date.parse(item.begin_at))
-            ? dateFormat.format(new Date(item.begin_at))
-            : "Date unavailable"}
+          {item.scheduled_label ??
+            (Number.isFinite(Date.parse(item.begin_at))
+              ? dateFormat.format(new Date(item.begin_at))
+              : "Date unavailable")}
         </Text>
       </View>
       <ScoreComment value={item.final_mark} label={`${item.final_mark} %`} comment={item.comment} />
@@ -155,7 +160,9 @@ export default function FeedbackLogs() {
     : "Feedbacks";
   const feedback = useFeedbackLogs(token ? profile.data?.id : undefined);
   const error = profile.error ?? feedback.error;
-  const entries = token ? feedback.data?.pages.flat() : undefined;
+  const entries = token
+    ? feedback.data?.pages.flatMap((page) => (Array.isArray(page) ? page : page.entries))
+    : undefined;
   const pending = loading || (!!token && !error && (profile.isPending || feedback.isPending));
 
   return (

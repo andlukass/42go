@@ -20,4 +20,3 @@ apps/functions/.secret.local
 apps/functions/.env*
 .firebase/
 *-debug.log
-!apps/mobile/.env.review.example

@@ -21,7 +21,13 @@ function fixture({
   signedIn = true,
   login = "student-a",
   platform = "ios",
-  cursus = 21,
+  cursus,
+  defaultCursus = 21,
+  courses = [
+    { id: 21, label: "42cursus" },
+    { id: 66, label: "C-Piscine-Reloaded" },
+    { id: 9, label: "C Piscine" },
+  ],
   selected,
   layout = { ...graph, variant: "default", rings: [], states: [] },
 } = {}) {
@@ -44,7 +50,11 @@ function fixture({
           useMemo: (fn) => fn(),
           useCallback: (fn) => fn,
           useState(initial) {
-            if (!inGraphView) return [cursus, (value) => states.push({ index: "cursus", value })];
+            if (!inGraphView)
+              return [
+                cursus == null ? undefined : { profile: `${login}:38`, id: cursus },
+                (value) => states.push({ index: "cursus", value }),
+              ];
             const index = stateIndex++;
             return [
               index === 3 && selected
@@ -69,7 +79,13 @@ function fixture({
         return {
           useIntraQuery: (path) => {
             apiPaths.push(path);
-            return { data: path?.includes("layout=1") ? layout : undefined };
+            const requested = path?.match(/cursus_id=(\d+)/)?.[1];
+            return {
+              data:
+                path?.includes("layout=1") && layout
+                  ? { ...layout, courses, cursusId: requested ? Number(requested) : defaultCursus }
+                  : undefined,
+            };
           },
           useProfile: () => (signedIn ? { data: { login, campus: [{ id: 38 }] } } : {}),
         };
@@ -253,9 +269,11 @@ test("course selector requests and draws the selected course instead of the bund
     edges: [],
     states: [],
   };
-  const f = fixture({ signedIn: true, cursus: 9, layout });
-  assert.equal(findArtwork(f.tree).props.data, layout);
-  assert.ok(f.apiPaths.some((path) => path?.includes("cursus_id=9") && path?.includes("layout=1")));
+  const f = fixture({ signedIn: true, cursus: 66, layout });
+  assert.deepEqual(findArtwork(f.tree).props.data.nodes, layout.nodes);
+  assert.ok(
+    f.apiPaths.some((path) => path?.includes("cursus_id=66") && path?.includes("layout=1")),
+  );
   const selectors = [];
   function walk(node) {
     if (!node) return;
@@ -264,10 +282,22 @@ test("course selector requests and draws the selected course instead of the bund
     walk(node.props?.children);
   }
   walk(f.tree);
-  assert.equal(selectors[0].props.selectedId, 9);
-  assert.equal(selectors[0].props.label, "C Piscine");
-  selectors[0].props.onChange(21);
-  assert.ok(f.states.some((s) => s.index === "cursus" && s.value === 21));
+  assert.equal(selectors[0].props.selectedId, 66);
+  assert.equal(selectors[0].props.label, "C-Piscine-Reloaded");
+  assert.deepEqual(
+    selectors[0].props.options.map(({ id }) => id),
+    [21, 66, 9],
+  );
+  selectors[0].props.onChange(9);
+  assert.ok(f.states.some((s) => s.index === "cursus" && s.value.id === 9));
+});
+
+test("the first graph uses the official default course without a second request", () => {
+  const f = fixture({ defaultCursus: 66 });
+  const paths = f.apiPaths.filter(Boolean);
+  assert.equal(paths.length, 1);
+  assert.ok(!paths[0].includes("cursus_id"));
+  assert.equal(findArtwork(f.tree).props.data.cursusId, 66);
 });
 
 test("42cursus waits for the signed-in profile's variant instead of showing the bundled graph", () => {
@@ -280,9 +310,9 @@ test("42cursus waits for the signed-in profile's variant instead of showing the 
     states: [],
   };
   const next = fixture({ login: "student-b", layout });
-  assert.equal(findArtwork(next.tree).props.data, layout);
+  assert.deepEqual(findArtwork(next.tree).props.data.nodes, layout.nodes);
   assert.ok(
-    next.apiPaths[0].includes("login=student-b") && next.apiPaths[0].includes("cursus_id=21"),
+    next.apiPaths[0].includes("login=student-b") && !next.apiPaths[0].includes("cursus_id"),
   );
   assert.equal(
     next.graphKey,

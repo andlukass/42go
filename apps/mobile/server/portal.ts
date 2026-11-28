@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { json } from "@42go/portal-server/http";
 import { createLoginHandler, type PortalLogin } from "@42go/portal-server/login";
 import { forget, refreshSession } from "@42go/portal-server/refresh";
+import { hashSessionToken, nativeSessionToken } from "@42go/portal-server/session-crypto";
 import { onSessionReload } from "@42go/portal-server/session-runtime";
 import { readSessionRecords, writeSessionRecords } from "@42go/portal-server/session-store";
 import {
@@ -19,6 +20,7 @@ import {
 } from "@42go/portal-server/slots";
 import { createBrowserLogin } from "./browser-login.ts";
 import { changeEvent, readEvents } from "./events.ts";
+import { handleWebResources } from "./web-resources.ts";
 
 type Session = PortalLogin & {
   userId: number;
@@ -35,7 +37,7 @@ onSessionReload(() => {
     const entry = record as Session & { key: string };
     if (
       !entry ||
-      !/^portal_[a-f0-9]{64}$/.test(entry.key) ||
+      !/^[a-f0-9]{64}$/.test(entry.key) ||
       typeof entry.access_token !== "string" ||
       !entry.access_token ||
       !Number.isSafeInteger(entry.userId) ||
@@ -69,33 +71,56 @@ function nativeRequest(req: IncomingMessage) {
   return (
     !req.headers.origin &&
     !req.headers["sec-fetch-site"] &&
-    (process.env.INTRA42_FUNCTIONS === "1" ||
+    (process.env._42GO_FUNCTIONS === "1" ||
       ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress ?? ""))
   );
 }
 async function remove(key: string) {
   const session = sessions.get(key);
+  if (!session) return;
   sessions.delete(key);
   await persist();
-  if (session?.refresh_session) await forget(session.refresh_session);
-  else if (session) await revokeSlotSession(session.access_token);
+  if (session.refresh_session) await forget(session.refresh_session);
+  else await revokeSlotSession(session.access_token);
 }
-function keyFor(req: IncomingMessage) {
+async function discardSession(token: string) {
+  const key = hashSessionToken(token);
+  if (
+    !sessions.has(key) &&
+    (process.env.FUNCTIONS_EMULATOR === "true" ||
+      (process.env.REVIEW_USERNAME && process.env.REVIEW_PASSWORD))
+  ) {
+    const reviewModule = process.env._42GO_FUNCTIONS === "1" ? "./review.js" : "./review/server.ts";
+    const review = await import(reviewModule);
+    await review.discardReviewSession(token);
+    return;
+  }
+  await remove(key);
+}
+function bearer(req: IncomingMessage) {
   const auth = req.headers.authorization ?? "";
-  return auth.startsWith("Bearer portal_") ? auth.slice(7) : "";
+  const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
+  return nativeSessionToken.test(token) ? token : "";
 }
 function find(key: string) {
   const session = sessions.get(key);
   if (session && session.deadline <= Date.now()) {
-    if (process.env.INTRA42_FUNCTIONS !== "1")
+    if (process.env._42GO_FUNCTIONS !== "1")
       void remove(key).catch(() => console.error("Could not persist native-session expiry."));
     return undefined;
   }
   return session;
 }
 export function portalIdentity(req: IncomingMessage) {
-  const session = find(keyFor(req));
-  return session && session.expiresAt > Date.now() ? { id: session.userId } : undefined;
+  const token = bearer(req);
+  const session = token ? find(hashSessionToken(token)) : undefined;
+  return nativeRequest(req) && session && session.expiresAt > Date.now()
+    ? {
+        id: session.userId,
+        accessToken: session.access_token,
+        cookieSession: session.refresh_session ?? session.access_token,
+      }
+    : undefined;
 }
 function clientToken(key: string, session: Session) {
   return {
@@ -120,7 +145,8 @@ async function createSession(token: PortalLogin, signal: AbortSignal) {
     }
     if (sessions.size >= 1000) throw new Error("Too many sessions.");
     signal.throwIfAborted();
-    const key = `portal_${randomBytes(32).toString("hex")}`;
+    const bearerToken = `portal_${randomBytes(32).toString("hex")}`;
+    const key = hashSessionToken(bearerToken);
     const session = {
       access_token: token.access_token,
       expires_in: token.expires_in,
@@ -130,8 +156,13 @@ async function createSession(token: PortalLogin, signal: AbortSignal) {
       deadline: Date.now() + (token.refresh_session ? 86_400_000 : token.expires_in * 1000),
     };
     sessions.set(key, session);
-    await persist();
-    return clientToken(key, session);
+    try {
+      await persist();
+    } catch (error) {
+      sessions.delete(key);
+      throw error;
+    }
+    return clientToken(bearerToken, session);
   } catch (error) {
     if (token.refresh_session) await forget(token.refresh_session);
     else await revokeSlotSession(token.access_token);
@@ -139,7 +170,7 @@ async function createSession(token: PortalLogin, signal: AbortSignal) {
   }
 }
 const login = createLoginHandler(nativeRequest, createSession);
-const browserLogin = createBrowserLogin(nativeRequest, createSession, remove);
+const browserLogin = createBrowserLogin(nativeRequest, createSession, discardSession);
 
 async function saveTitle(req: IncomingMessage, res: ServerResponse, session: Session) {
   if (req.headers["content-type"]?.split(";")[0] !== "application/json") {
@@ -239,43 +270,7 @@ async function saveTitle(req: IncomingMessage, res: ServerResponse, session: Ses
   }
 }
 
-// Only resources used by the native screens are exposed with the public app grant.
-function apiPath(url: URL, userId: number) {
-  const login = /^\/api\/users\/by-login\/([a-z0-9][a-z0-9_-]{0,31})$/.exec(url.pathname);
-  if (login) return url.search ? undefined : `/users/${login[1]}`;
-  const path = url.pathname.slice("/api".length).replace(/^\/me(?=\/|$)/, `/users/${userId}`);
-  if (
-    !/^\/(?:users\/[1-9]\d*(?:\/(?:coalitions|locations|quests_users|correction_point_historics|scale_teams(?:\/as_corrector)?))?|scale_teams\/[1-9]\d*|projects(?:\/[a-z0-9_-]+)?|projects_users\/[1-9]\d*|cursus\/[1-9]\d*\/projects|campus(?:\/[1-9]\d*\/(?:locations|events|achievements))?|achievements|achievements_users|blocs|clusters)$/.test(
-      path,
-    )
-  )
-    return;
-  const privateUser = /^\/users\/([1-9]\d*)\/scale_teams$/.exec(path);
-  if (privateUser && Number(privateUser[1]) !== userId) return;
-  const allowed = new Set([
-    "page[size]",
-    "page[number]",
-    "sort",
-    "range[begin_at]",
-    "filter[visible]",
-    "filter[rewarded]",
-    "filter[user_id]",
-    "filter[campus_id]",
-    "filter[active]",
-    "filter[future]",
-    "filter[filled]",
-    "search[name]",
-  ]);
-  if ([...url.searchParams.keys()].some((key) => !allowed.has(key))) return;
-  return path + url.search;
-}
-
-export async function handlePortal(
-  req: IncomingMessage,
-  res: ServerResponse,
-  url: URL,
-  applicationToken: () => Promise<string>,
-) {
+export async function handlePortal(req: IncomingMessage, res: ServerResponse, url: URL) {
   if (await browserLogin(req, res, url)) return true;
   if (!url.pathname.startsWith("/session/") && !url.pathname.startsWith("/api/")) return false;
   if (!nativeRequest(req)) {
@@ -286,14 +281,15 @@ export async function handlePortal(
     await login(req, res);
     return true;
   }
-  const key = keyFor(req);
+  const bearerToken = bearer(req);
+  const key = bearerToken ? hashSessionToken(bearerToken) : "";
   const session = find(key);
   if (!session) {
     json(res, 401, { error: "Your 42 session expired. Sign in again." });
     return true;
   }
   if (req.method === "POST" && url.pathname === "/session/restore") {
-    json(res, 200, clientToken(key, session));
+    json(res, 200, clientToken(bearerToken, session));
     return true;
   }
   if (req.method === "POST" && url.pathname === "/session/logout") {
@@ -309,7 +305,7 @@ export async function handlePortal(
     } else {
       Object.assign(session, renewed, { expiresAt: Date.now() + renewed.expires_in * 1000 });
       await persist();
-      json(res, 200, clientToken(key, session));
+      json(res, 200, clientToken(bearerToken, session));
     }
     return true;
   }
@@ -466,6 +462,26 @@ export async function handlePortal(
     }
     return true;
   }
+  const projectOwner =
+    /^\/api\/projects\/([a-z0-9_-]{1,150})\/owner\/([a-z0-9][a-z0-9_-]{0,31})$/.exec(url.pathname);
+  if (req.method === "GET" && projectOwner && !url.search) {
+    try {
+      json(
+        res,
+        200,
+        await readPortalProjectDetails(
+          session.refresh_session ?? session.access_token,
+          projectOwner[1],
+          false,
+          undefined,
+          projectOwner[2],
+        ),
+      );
+    } catch {
+      json(res, 502, { error: "42 could not load this project registration." });
+    }
+    return true;
+  }
   const projectDetails = /^\/api\/projects\/([a-z0-9_-]+)\/(overview|personal)$/i.exec(
     url.pathname,
   );
@@ -510,9 +526,9 @@ export async function handlePortal(
   if (req.method === "GET" && url.pathname === "/api/holy-graph") {
     const login = url.searchParams.get("login") ?? "";
     const campus = url.searchParams.get("campus") ?? "";
-    const cursus = url.searchParams.get("cursus_id") ?? "21";
+    const cursus = url.searchParams.get("cursus_id");
     const layout = url.searchParams.get("layout") === "1";
-    if (!["21", "9"].includes(cursus)) {
+    if (cursus !== null && (!/^[1-9]\d*$/.test(cursus) || !Number.isSafeInteger(Number(cursus)))) {
       json(res, 400, { error: "Invalid graph cursus." });
       return true;
     }
@@ -528,7 +544,7 @@ export async function handlePortal(
           session.refresh_session ?? session.access_token,
           login,
           campus,
-          cursus,
+          cursus ?? undefined,
           layout,
         ),
       );
@@ -826,24 +842,15 @@ export async function handlePortal(
       );
     return true;
   }
-  const path = apiPath(url, session.userId);
-  if (req.method !== "GET" || !path) {
-    json(res, 404, { error: "Unsupported mobile resource." });
+  if (
+    req.method === "GET" &&
+    (await handleWebResources(res, url, {
+      id: session.userId,
+      accessToken: session.access_token,
+      cookieSession: session.refresh_session ?? session.access_token,
+    }))
+  )
     return true;
-  }
-  const response = await fetch(`https://api.intra.42.fr/v2${path}`, {
-    headers: { Authorization: `Bearer ${await applicationToken()}` },
-    redirect: "error",
-    signal: AbortSignal.timeout(15000),
-  });
-  for (const name of ["x-total", "retry-after"]) {
-    const value = response.headers.get(name);
-    if (value) res.setHeader(name, value);
-  }
-  json(
-    res,
-    response.status,
-    response.ok ? await response.json() : { error: `42 returned HTTP ${response.status}.` },
-  );
+  json(res, 404, { error: "Unsupported mobile resource." });
   return true;
 }

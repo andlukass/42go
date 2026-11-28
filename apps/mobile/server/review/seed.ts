@@ -1,5 +1,5 @@
 import { pathToFileURL } from "node:url";
-import { db } from "./store.ts";
+import { db, reviewCollection } from "./store.ts";
 
 const projects = [
   {
@@ -94,7 +94,6 @@ const students = [
     login: "acourvai",
     displayname: "Alice Courvaix",
     level: 4.2,
-    location: "c1r1s2",
     completedProjectIds: [101, 102, 104],
   },
   {
@@ -241,7 +240,7 @@ function reviewFixtures() {
 
 export type ReviewFixtures = ReturnType<typeof reviewFixtures>;
 export type ReviewProject = (typeof projects)[number];
-export const catalog = db.doc("review/catalog");
+export const catalog = db.doc(`${reviewCollection}/catalog`);
 
 export async function seedCatalog(replace = false) {
   if (replace) {
@@ -258,7 +257,7 @@ export async function seedCatalog(replace = false) {
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   try {
-    await seedCatalog(true);
+    await seedCatalog(!process.argv.includes("--production"));
     console.log(
       `Seeded ${projects.length} fictional projects, their graph layout, profiles and feedback.`,
     );

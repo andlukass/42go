@@ -56,7 +56,7 @@ function fixture() {
   function render() {
     stateIndex = 0;
     refIndex = 0;
-    const tree = exports.Logtime({ locations: [], now: new Date(2026, 10, 27).getTime() });
+    const tree = exports.Logtime({ totals: {}, now: new Date(2026, 10, 27).getTime() });
     return tree.props.children[0];
   }
   function layout(width) {

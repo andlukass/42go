@@ -13,7 +13,7 @@ function timeline(tree) {
   const children = Array.isArray(tree.props.children) ? tree.props.children : [tree.props.children];
   return children.find((node) => node?.type === "ScrollView").props.children;
 }
-function fixture(slots = []) {
+function fixture(slots = [], screenshots = false) {
   const refs = [];
   const state = [];
   const selected = [];
@@ -25,6 +25,7 @@ function fixture(slots = []) {
   let handlers;
   const jsx = (type, props) => ({ type, props });
   runInNewContext(source, {
+    process: { env: { EXPO_PUBLIC_42GO_SCREENSHOTS: screenshots ? "1" : undefined } },
     exports,
     Date,
     Intl,
@@ -179,22 +180,44 @@ test("initial scroll stays at midnight when the day starts available", () => {
   assert.equal(offset, 0);
 });
 
-test("open slots are continuous blocks with exact quarter-hour placement and official labels", () => {
+test("screenshots always start with unavailable afternoon times before the demo slot", () => {
+  const f = fixture(
+    [
+      {
+        id: 1,
+        begin_at: new Date(2030, 0, 1, 18, 30).toISOString(),
+        end_at: new Date(2030, 0, 1, 21).toISOString(),
+      },
+    ],
+    true,
+  );
+  const tree = f.render();
+  let offset;
+  f.refs[0].current = {
+    scrollTo: ({ y }) => {
+      offset = y;
+    },
+  };
+  tree.props.children.props.onContentSizeChange();
+  assert.equal(offset, 32 * 30);
+});
+
+test("open slots preserve quarter-hour placement and show am/pm labels", () => {
   const f = fixture();
   const blocks = f.blocks(
     [
       {
         id: 9,
-        begin_at: new Date(2030, 0, 1, 6, 45).toISOString(),
-        end_at: new Date(2030, 0, 1, 8, 45).toISOString(),
+        begin_at: new Date(2030, 0, 1, 14, 45).toISOString(),
+        end_at: new Date(2030, 0, 1, 16, 45).toISOString(),
       },
     ],
     f.day,
   );
   assert.equal(blocks.length, 1);
-  assert.equal(blocks[0].top, 405);
+  assert.equal(blocks[0].top, 885);
   assert.equal(blocks[0].height, 120);
-  assert.equal(blocks[0].label, "6:45 - 8:45");
+  assert.equal(blocks[0].label, "2:45 pm - 4:45 pm");
 });
 test("clips open slots at day boundaries and excludes booked or invalid intervals", () => {
   const f = fixture();
@@ -205,6 +228,7 @@ test("clips open slots at day boundaries and excludes booked or invalid interval
   };
   assert.equal(f.blocks([slot], f.day)[0].top, 0);
   assert.equal(f.blocks([slot], f.day)[0].height, 60);
+  assert.equal(f.blocks([slot], f.day)[0].label, "11:00 pm - 1:00 am");
   for (const patch of [
     { scale_team_id: -1 },
     { scale_team_id: 42 },

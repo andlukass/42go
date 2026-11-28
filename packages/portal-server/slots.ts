@@ -16,7 +16,12 @@ import {
   parseProjectStudentLinks,
   parseProjectStudents,
 } from "./project-students.ts";
-import { parseProjectGraph, parseProjectGraphStates, parseProjectList } from "./projects.ts";
+import {
+  parseProjectGraph,
+  parseProjectGraphCourses,
+  parseProjectGraphStates,
+  parseProjectList,
+} from "./projects.ts";
 import { onSessionReload, setTimeout } from "./session-runtime.ts";
 import { readSessionRecords, writeSessionRecords } from "./session-store.ts";
 
@@ -347,12 +352,27 @@ export async function readPortalProjectGraphStates(
   token: string,
   login: string,
   campus: string,
-  cursus = "21",
+  requestedCursus?: string,
   layout = false,
 ) {
   const session = sessions.get(keyFor(token));
   if (!session) throw new Error("Sign in again to load your project states.");
   const context = await session.context;
+  const pageRequest = context
+    .get(`https://projects.intra.42.fr/projects/graph?${new URLSearchParams({ login })}`, {
+      headers: { Accept: "text/html", "X-Requested-With": "" },
+      maxRedirects: 0,
+      timeout: 10000,
+    })
+    .then((page) => (page.ok() ? page.text() : ""))
+    .catch(() => "");
+  const choices = layout ? parseProjectGraphCourses(await pageRequest) : undefined;
+  const cursus = requestedCursus ?? String(choices?.defaultId ?? (layout ? "" : 21));
+  if (choices) {
+    if (!cursus) return { courses: choices.courses, cursusId: null };
+    if (!choices.courses.some(({ id }) => String(id) === cursus))
+      throw new Error("42 did not offer this course for the project graph.");
+  }
   const params = new URLSearchParams({ cursus_id: cursus, campus_id: campus, login });
   const [response, page] = await Promise.all([
     context.get(`https://projects.intra.42.fr/project_data.json?${params}`, {
@@ -360,18 +380,17 @@ export async function readPortalProjectGraphStates(
       maxRedirects: 0,
       timeout: 10000,
     }),
-    context
-      .get(`https://projects.intra.42.fr/projects/graph?${new URLSearchParams({ login })}`, {
-        headers: { Accept: "text/html", "X-Requested-With": "" },
-        maxRedirects: 0,
-        timeout: 10000,
-      })
-      .then((page) => (page.ok() ? page.text() : ""))
-      .catch(() => ""),
+    pageRequest,
   ]);
   if (!response.ok()) throw new Error("42 could not load your project states.");
   const data = await response.json();
-  return layout ? parseProjectGraph(data, cursus, page) : parseProjectGraphStates(data, page);
+  return choices
+    ? {
+        ...parseProjectGraph(data, cursus, page),
+        courses: choices.courses,
+        cursusId: Number(cursus),
+      }
+    : parseProjectGraphStates(data, page);
 }
 
 export async function readPortalClusterMaps(token: string, campusId: number) {
@@ -394,18 +413,22 @@ export async function readPortalProjectDetails(
   slug: string,
   personal = false,
   enrollmentId?: number,
+  owner?: string,
 ) {
   if (enrollmentId !== undefined && (!Number.isSafeInteger(enrollmentId) || enrollmentId <= 0))
     throw new Error("Invalid project registration.");
+  if (owner && !/^[a-z0-9][a-z0-9_-]{0,31}$/.test(owner)) throw new Error("Invalid project owner.");
   const session = sessions.get(keyFor(token));
   if (!session) throw new Error("Sign in again to load the official project page.");
   const context = await session.context;
-  let personalPage = personal;
+  let personalPage = personal || !!owner;
   const publicPage = `https://projects.intra.42.fr/projects/${encodeURIComponent(slug)}`;
   let response = await context.get(
-    enrollmentId
-      ? `${publicPage}/projects_users/${enrollmentId}`
-      : `https://projects.intra.42.fr/${personal ? "" : "projects/"}${encodeURIComponent(slug)}${personal ? "/mine" : ""}`,
+    owner
+      ? `https://projects.intra.42.fr/${encodeURIComponent(slug)}/${owner}`
+      : enrollmentId
+        ? `${publicPage}/projects_users/${enrollmentId}`
+        : `https://projects.intra.42.fr/${personal ? "" : "projects/"}${encodeURIComponent(slug)}${personal ? "/mine" : ""}`,
     {
       headers: { Accept: "text/html", "X-Requested-With": "" },
       maxRedirects: 0,
@@ -598,4 +621,63 @@ export async function finishPortalProject(token: string, slug: string, teamId: s
     throw new Error("42 did not confirm the delivery. Refresh the project before trying again.");
   await saveCookies(keyFor(token), session);
   return { finished: true };
+}
+
+export async function readPortalPage(token: string, url: URL, format: "html" | "json") {
+  if (
+    ![
+      "https://profile.intra.42.fr",
+      "https://projects.intra.42.fr",
+      "https://meta.intra.42.fr",
+    ].includes(url.origin) ||
+    url.username ||
+    url.password
+  )
+    throw new Error("Invalid 42 portal origin.");
+  const key = keyFor(token);
+  const session = sessions.get(key);
+  if (!session) throw new Error("Sign in again to load the 42 portal.");
+  const context = await session.context;
+  const response = await context.get(url.href, {
+    headers: {
+      Accept: format === "html" ? "text/html" : "application/json",
+      "X-Requested-With": format === "html" ? "" : "XMLHttpRequest",
+    },
+    maxRedirects: 0,
+  });
+  const body = await response.text();
+  await response.dispose();
+  return { status: response.status(), body };
+}
+
+export async function readPortalImage(token: string, url: URL, maxBytes: number) {
+  if (
+    url.origin !== "https://cdn.intra.42.fr" ||
+    url.username ||
+    url.password ||
+    !/^\/(users|achievement\/image)\//.test(url.pathname)
+  )
+    throw new Error("Invalid portal image URL.");
+  const session = sessions.get(keyFor(token));
+  if (!session) throw new Error("Sign in again to load 42 images.");
+  const context = await session.context;
+  const response = await context.get(url.href, {
+    headers: {
+      Accept: "image/*",
+      Referer: "https://profile-v3.intra.42.fr/",
+      "X-Requested-With": "",
+    },
+    maxRedirects: 0,
+  });
+  try {
+    const status = response.status();
+    const headers = response.headers();
+    const contentType = headers["content-type"] ?? "";
+    if (status !== 200 || Number(headers["content-length"]) > maxBytes)
+      return { status: status === 200 ? 502 : status, contentType, body: null };
+    const body = await response.body();
+    return { status, contentType, body: body.length <= maxBytes ? body : null };
+  } finally {
+    await response.dispose();
+  }
 }

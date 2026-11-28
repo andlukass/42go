@@ -7,6 +7,26 @@ function graphVariant(page: string) {
   if (variant === "42next" || variant === "default") return variant;
 }
 
+export function parseProjectGraphCourses(page: string) {
+  const $ = load(page);
+  const selector = $("#graph_cursus");
+  if (!selector.length) throw new Error("42 did not return the project graph course selector.");
+  const choices = selector
+    .find("option")
+    .toArray()
+    .flatMap((option) => {
+      const value = $(option).attr("value") ?? "";
+      const id = Number(value);
+      const label = $(option).text().trim();
+      if (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(id) || !label) return [];
+      return [{ id, label, selected: $(option).is("[selected]") }];
+    });
+  return {
+    courses: choices.map(({ id, label }) => ({ id, label })),
+    defaultId: (choices.find(({ selected }) => selected) ?? choices[0])?.id,
+  };
+}
+
 export function parseProjectGraphStates(data: unknown, graphPage = "") {
   if (!Array.isArray(data)) throw new Error("42 returned invalid project graph data.");
   const nodes = data.flatMap((node) =>

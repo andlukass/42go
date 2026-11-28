@@ -34,6 +34,7 @@ function renderHome({ profile, agenda, logtime }) {
         data: agenda ? { pages: [{ items: agenda }] } : undefined,
         isPending: !agenda,
       }),
+      useOngoingProjects: () => ({ isPending: false }),
       useLogtime: () => ({ data: logtime, isPending: !logtime }),
     },
     "../achievements/earned": { earnedAchievements: () => [] },

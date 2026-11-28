@@ -26,7 +26,7 @@ async function serveManifest(request, response, readManifest) {
     return response.status(406).end();
   }
 
-  const manifest = await readManifest(`intra42-active/${platform}/${channel}/${runtime}.json`);
+  const manifest = await readManifest(`42go-active/${platform}/${channel}/${runtime}.json`);
   if (!manifest) return response.status(204).end();
   return response.status(200).type("application/expo+json").send(manifest);
 }

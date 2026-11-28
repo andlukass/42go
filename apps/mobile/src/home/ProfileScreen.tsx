@@ -10,6 +10,7 @@ import {
   useAgenda,
   useIntraQuery,
   useLogtime,
+  useOngoingProjects,
   useProfile,
   useProfileCoalitions,
   useSelectTitle,
@@ -73,16 +74,17 @@ export function ProfileScreen({ userId }: { userId?: number | string }) {
   const { toast, showToast, hideToast } = useToast();
   const awards = useAchievementAwards(user?.id);
   const achievements = earnedAchievements(user?.achievements, awards.data);
-  const ongoingProjects = user?.projects_users?.filter(
-    ({ marked, status }) =>
-      !marked && (status === "in_progress" || status === "waiting_for_correction"),
-  );
   const avatar = useDecodedAvatar(user);
   const coalitions = useProfileCoalitions(user);
   const courses = user?.cursus_users ?? [];
   const course =
     courses.find(({ cursus }) => cursus.id === selectedCursusId) ??
     defaultProfileCourse(courses, coalitions.byCourse);
+  const projects = useOngoingProjects(user, course?.cursus.id);
+  const ongoingProjects = projects.data?.filter(
+    ({ marked, status }) =>
+      !marked && (status === "in_progress" || status === "waiting_for_correction"),
+  );
   const palette = profilePalette(course && coalitions.byCourse.get(course.cursus.id)?.color);
   const alumnization = useIntraQuery<AlumniCountdown | null>(
     user && !user.alumnized_at ? `/users/${user.id}/alumnization` : undefined,
@@ -114,6 +116,7 @@ export function ProfileScreen({ userId }: { userId?: number | string }) {
           client.invalidateQueries({ queryKey: ["42", "events"] }).then(() => events.refetch()),
         user && locations.refetch(),
         user && awards.refetch(),
+        user && projects.refetch(),
         user && client.refetchQueries({ queryKey: ["42", `/users/${user.id}/alumnization`] }),
         !ownHome &&
           user &&
@@ -301,7 +304,7 @@ export function ProfileScreen({ userId }: { userId?: number | string }) {
             const slug = item.project.slug ?? item.project.id?.toString();
             return (
               <Pressable
-                key={item.id}
+                key={item.project.slug ?? item.id}
                 accessibilityRole="link"
                 accessibilityLabel={`Open ${user.login}'s ${item.project.name}`}
                 disabled={!slug}
@@ -332,12 +335,17 @@ export function ProfileScreen({ userId }: { userId?: number | string }) {
             );
           })
         ) : (
-          <Text style={styles.muted}>No ongoing projects.</Text>
+          <QueryMessage
+            pending={projects.isPending}
+            error={projects.error}
+            empty="No ongoing projects."
+            skeleton={<SkeletonBlock width="68%" height={18} />}
+          />
         )}
       </Card>
       <Card title="Logtime">
         {locations.data ? (
-          <Logtime locations={locations.data.locations} now={locations.data.now} />
+          <Logtime totals={locations.data.totals} now={locations.data.now} />
         ) : (
           <QueryMessage
             pending={!!user && locations.isPending}

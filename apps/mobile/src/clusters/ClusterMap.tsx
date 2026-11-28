@@ -149,7 +149,9 @@ export function ClusterMap({
   const scale = Math.max(1200, box[2] * 1.875) / box[2];
   const width = viewport[2] * scale;
   const height = viewport[3] * scale;
-  const initialOffset = mapInitialOffset(viewport, seats, scale);
+  const screenshotMargin =
+    process.env.EXPO_PUBLIC_42GO_SCREENSHOTS === "1" ? { x: 20, y: 14 } : undefined;
+  const initialOffset = mapInitialOffset(viewport, seats, scale, screenshotMargin);
   const knownHosts = new Set(seats.map((seat) => seat.id));
   const occupiedCount = [...occupied.keys()].filter((key) => knownHosts.has(key)).length;
 
@@ -183,7 +185,7 @@ export function ClusterMap({
             ]}
           >
             {location && (
-              <SeatPhoto key={`${location.user.id}:${photoAttempt}`} user={location.user} />
+              <SeatPhoto key={`${location.user.login}:${photoAttempt}`} user={location.user} />
             )}
           </Pressable>
         );

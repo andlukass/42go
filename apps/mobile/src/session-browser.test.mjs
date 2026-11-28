@@ -33,13 +33,13 @@ function fixture({ result = "success", callback, exchangeFails = false } = {}) {
     WebBrowser: {
       async openAuthSessionAsync(url, redirect) {
         assert.equal(url, `https://login.example/sign-in?transaction=${transaction}`);
-        assert.equal(redirect, "intra42://oauth");
+        assert.equal(redirect, "app42go://oauth");
         if (result !== "success") return { type: result };
         return {
           type: "success",
           url: callback
             ? callback(started)
-            : `intra42://oauth?state=${started.get("state")}&code=${code}`,
+            : `app42go://oauth?state=${started.get("state")}&code=${code}`,
         };
       },
     },
@@ -81,7 +81,7 @@ test("the native browser flow exchanges the one-use code with its private verifi
 test("closing the browser or using Cancel cleans up the transaction without signing in", async () => {
   for (const options of [
     { result: "cancel" },
-    { callback: (started) => `intra42://oauth?state=${started.get("state")}&error=cancelled` },
+    { callback: (started) => `app42go://oauth?state=${started.get("state")}&error=cancelled` },
   ]) {
     const client = fixture(options);
     assert.equal(await client.browserSignIn("https://login.example"), null);
@@ -94,10 +94,10 @@ test("closing the browser or using Cancel cleans up the transaction without sign
 
 test("rejects foreign callbacks, wrong states and missing codes and cleans up failed exchanges", async () => {
   for (const callback of [
-    () => `intra42://oauth?state=wrong&code=${"b".repeat(64)}`,
+    () => `app42go://oauth?state=wrong&code=${"b".repeat(64)}`,
     (started) => `https://evil.example?state=${started.get("state")}&code=${"b".repeat(64)}`,
-    (started) => `intra42://oauth/other?state=${started.get("state")}&code=${"b".repeat(64)}`,
-    (started) => `intra42://oauth?state=${started.get("state")}`,
+    (started) => `app42go://oauth/other?state=${started.get("state")}&code=${"b".repeat(64)}`,
+    (started) => `app42go://oauth?state=${started.get("state")}`,
   ]) {
     const client = fixture({ callback });
     await assert.rejects(client.browserSignIn("https://login.example"), /callback was invalid/);

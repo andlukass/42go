@@ -1,0 +1,6 @@
+@import "tailwindcss";
+
+:root {
+  --brand-night: #1b2230;
+  --brand-ink: #101828;
+}

@@ -1,4 +1,9 @@
-export type Token = { accessToken: string; refreshToken?: string; expiresAt: number };
+export type Token = {
+  accessToken: string;
+  refreshToken?: string;
+  expiresAt: number;
+  review?: boolean;
+};
 
 export function validToken(value: unknown): value is Token {
   if (!value || typeof value !== "object") return false;

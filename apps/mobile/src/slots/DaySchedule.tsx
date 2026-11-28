@@ -59,12 +59,10 @@ const holdMs = 250;
 const dragThreshold = 8;
 const slotMs = 30 * 60_000;
 const times = Array.from({ length: 48 }, (_, index) => index * 30);
-function formatClock(date: Date, hour12 = false) {
-  return date.toLocaleTimeString(hour12 ? "en-US" : "en-GB", {
-    hour: hour12 ? "numeric" : "2-digit",
-    minute: "2-digit",
-    hour12,
-  });
+function formatClock(date: Date) {
+  return date
+    .toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true })
+    .toLowerCase();
 }
 
 export function overlapsSlot(slot: Slot, start: Date, end: Date) {
@@ -94,7 +92,7 @@ export function openSlotBlocks(slots: Slot[], day: Date) {
         slot,
         top: ((visibleStart - startOfDay.getTime()) / slotMs) * rowHeight,
         height: ((visibleEnd - visibleStart) / slotMs) * rowHeight,
-        label: `${formatClock(calendarDate(begin, calendarTimeZone(day))).replace(/^0/, "")} - ${formatClock(calendarDate(end, calendarTimeZone(day))).replace(/^0/, "")}`,
+        label: `${formatClock(calendarDate(begin, calendarTimeZone(day)))} - ${formatClock(calendarDate(end, calendarTimeZone(day)))}`,
       },
     ];
   });
@@ -135,7 +133,8 @@ export function DaySchedule({
     end: number;
   } | null>(null);
   const [selection, setSelection] = useState<[number, number] | null>(null);
-  const now = new Date();
+  const now = process.env.EXPO_PUBLIC_42GO_SCREENSHOTS === "1" ? calendarDate(day) : new Date();
+  if (process.env.EXPO_PUBLIC_42GO_SCREENSHOTS === "1") now.setHours(16, 45, 0, 0);
   const rows = times.flatMap((minutes) => {
     const start = calendarDate(day);
     start.setHours(0, minutes, 0, 0);
@@ -153,7 +152,7 @@ export function DaySchedule({
           rows.findIndex(({ existing }) => !!existing),
         );
   const selectedRange = selection
-    ? `${formatClock(rows[selection[0]].start, true).toLowerCase()} – ${formatClock(rows[selection[1]].end, true).toLowerCase()}`
+    ? `${formatClock(rows[selection[0]].start)} – ${formatClock(rows[selection[1]].end)}`
     : null;
 
   function resetSelection() {
@@ -307,7 +306,7 @@ export function DaySchedule({
                 >
                   <View pointerEvents="none" style={schedule.timeColumn}>
                     <Text style={schedule.time}>
-                      {minutes % 60 === 0 ? formatClock(start, true).toLowerCase() : ""}
+                      {minutes % 60 === 0 ? formatClock(start) : ""}
                     </Text>
                   </View>
                 </Pressable>
@@ -419,6 +418,6 @@ const schedule = StyleSheet.create({
   },
   cancelText: { color: "#00a8ab", fontSize: 22 },
   booked: { backgroundColor: "#eee" },
-  past: { backgroundColor: "#fafafa" },
+  past: { backgroundColor: "#f3f3f3" },
   selected: { backgroundColor: "#aee8e4" },
 });

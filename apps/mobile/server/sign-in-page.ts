@@ -5,7 +5,7 @@ export function signInPage(transaction: string, csrf: string) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Sign in to Intra42</title>
+<title>Sign in to 42go</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="https://use.typekit.net/qwf8gat.css">
 <style>
@@ -67,7 +67,7 @@ input::placeholder { font-style: italic; }
 <script src="sign-in.js" defer></script>
 </head>
 <body>
-<main id="kc-content" aria-label="Sign in to Intra42">
+<main id="kc-content" aria-label="Sign in to 42go">
 <img id="logo" src="sign-in-assets/42-logo.svg" alt="42">
 <form id="kc-form-login" method="post" action="sign-in" data-transaction="${transaction}" data-csrf="${csrf}">
 <div><input id="username" name="username" type="text" aria-label="Login or email" placeholder="Login or email" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>
@@ -91,7 +91,7 @@ let pending = false;
 async function send(body) {
   const response = await fetch('sign-in?transaction=' + form.dataset.transaction, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Intra42-CSRF': form.dataset.csrf },
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-42go-CSRF': form.dataset.csrf },
     body,
     credentials: 'omit',
   });

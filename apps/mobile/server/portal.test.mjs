@@ -4,8 +4,12 @@ import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
+import { hashSessionToken, nativeSessionToken } from "@42go/portal-server/session-crypto";
+import { load } from "cheerio";
 
-const source = ["../src/events.ts", "./events.ts", "./portal.ts"]
+process.env._42GO_SESSION_SECRET = "ab".repeat(32);
+
+const source = ["../src/events.ts", "./events.ts", "./web-resources.ts", "./portal.ts"]
   .map((file) =>
     stripTypeScriptTypes(readFileSync(new URL(file, import.meta.url), "utf8"))
       .replace(/^import [\s\S]*?;\n/gm, "")
@@ -17,6 +21,7 @@ function service({ renewable = true, identity = 42 } = {}) {
   let now = Date.now();
   const calls = [];
   const released = [];
+  let persisted = [];
   const state = {
     refresh: { access_token: "renewed-portal-token", expires_in: 300 },
     status: 200,
@@ -56,9 +61,20 @@ function service({ renewable = true, identity = 42 } = {}) {
   runInNewContext(`${source}\nObject.assign(api, { handlePortal, portalIdentity });`, {
     process: { env: {} },
     api,
+    load,
+    async readPortalPage(session, url) {
+      assert.equal(session, "private-refresh-key");
+      calls.push({ url: url.href });
+      assert.match(url.href, /^https:\/\/profile\.intra\.42\.fr\/users\/llopes-d\/achievements$/);
+      return { status: 200, body: '<div class="achievements-container"></div>' };
+    },
     onSessionReload: (callback) => callback(),
     readSessionRecords: () => [],
-    writeSessionRecords() {},
+    writeSessionRecords(_name, records) {
+      persisted = records;
+    },
+    hashSessionToken,
+    nativeSessionToken,
     randomBytes,
     URL,
     URLSearchParams,
@@ -179,7 +195,11 @@ function service({ renewable = true, identity = 42 } = {}) {
           ),
         );
         if (state.profileWait) await state.profileWait;
-        return Response.json({ id: state.profileId ?? identity, titles: state.titles });
+        return Response.json({
+          id: state.profileId ?? identity,
+          login: "llopes-d",
+          titles: state.titles,
+        });
       }
       if (url.startsWith("https://profile.intra.42.fr/titles_users/")) {
         assert.equal(options.headers.Authorization, "Bearer private-portal-token");
@@ -223,23 +243,34 @@ function service({ renewable = true, identity = 42 } = {}) {
         assert.equal(options.headers.Authorization, "Bearer private-portal-token");
         return Response.json({ is_activated: true }, { status: state.status });
       }
-      assert.equal(options.headers.Authorization, "Bearer server-app-token");
-      assert.ok(url.startsWith("https://api.intra.42.fr/v2/"));
-      return Response.json(
-        { id: 42 },
-        { status: state.status, headers: { "X-Total": "60", "Retry-After": "7" } },
-      );
+      if (
+        /^https:\/\/intrapy\.intra\.42\.fr\/api\/v1\/users\/(?:42|llopes-d)(?:\/(?:campus|cursus))?$/.test(
+          url,
+        )
+      ) {
+        assert.ok(
+          ["Bearer private-portal-token", "Bearer renewed-portal-token"].includes(
+            options.headers.Authorization,
+          ),
+        );
+        return Response.json(/\/(?:campus|cursus)$/.test(url) ? [] : { id: 42, login: "llopes-d" });
+      }
+      throw new Error(`Unexpected upstream URL: ${url}`);
     },
   });
   return {
     calls,
     released,
     state,
+    savedSessions: () => persisted,
     advance(ms) {
       now += ms;
     },
     identity(key) {
-      return api.portalIdentity({ headers: { authorization: `Bearer ${key}` } });
+      return api.portalIdentity({
+        headers: { authorization: `Bearer ${key}` },
+        socket: { remoteAddress: "127.0.0.1" },
+      });
     },
     async request(
       path,
@@ -269,12 +300,7 @@ function service({ renewable = true, identity = 42 } = {}) {
         },
       };
       try {
-        result.handled = await api.handlePortal(
-          req,
-          res,
-          new URL(path, "http://localhost"),
-          async () => "server-app-token",
-        );
+        result.handled = await api.handlePortal(req, res, new URL(path, "http://localhost"));
       } catch {
         result.status = 502;
       }
@@ -294,13 +320,18 @@ test("native login keeps upstream credentials private, restores and revokes the 
   assert.match(token.accessToken, /^portal_[a-f0-9]{64}$/);
   assert.equal(token.refreshToken, token.accessToken);
   assert.ok(!JSON.stringify(token).includes("private-"));
+  assert.equal(broker.savedSessions()[0].key, hashSessionToken(token.accessToken));
+  assert.ok(!JSON.stringify(broker.savedSessions()).includes(token.accessToken));
   assert.equal(broker.identity(token.accessToken).id, 42);
+  assert.equal(broker.identity(`portal_${hashSessionToken(token.accessToken)}`), undefined);
   assert.equal(
     (await broker.request("/session/restore", { key: token.accessToken, method: "POST" })).status,
     200,
   );
   assert.equal((await broker.request("/api/me", { key: token.accessToken })).status, 200);
-  assert.equal(broker.calls.at(-1).url, "https://api.intra.42.fr/v2/users/42");
+  assert.ok(
+    broker.calls.some(({ url }) => url === "https://intrapy.intra.42.fr/api/v1/users/42/cursus"),
+  );
   assert.equal(
     (await broker.request("/session/logout", { key: token.accessToken, method: "POST" })).status,
     200,
@@ -418,14 +449,16 @@ test("search rejects invalid queries before contacting 42 and reports upstream f
   );
 });
 
-test("resolves a student login through the public profile API without allowing arbitrary user subresources", async () => {
+test("resolves a student login through the web profile service without allowing arbitrary user subresources", async () => {
   const broker = service();
   const token = await broker.login();
   assert.equal(
     (await broker.request("/api/users/by-login/llopes-d", { key: token.accessToken })).status,
     200,
   );
-  assert.equal(broker.calls.at(-1).url, "https://api.intra.42.fr/v2/users/llopes-d");
+  assert.ok(
+    broker.calls.some(({ url }) => url === "https://intrapy.intra.42.fr/api/v1/users/llopes-d"),
+  );
   for (const path of [
     "/api/users/by-login/llopes-d/private",
     "/api/users/by-login/llopes-d?filter[visible]=true",
@@ -437,13 +470,13 @@ test("resolves a student login through the public profile API without allowing a
   }
 });
 
-test("forwards the campus achievement catalog with pagination and visibility filters", async () => {
+test("reads the viewed student’s catalog from their portal page", async () => {
   const broker = service();
   const token = await broker.login();
   const path =
     "/api/campus/38/achievements?filter[visible]=true&sort=id&page[size]=100&page[number]=2";
   assert.equal((await broker.request(path, { key: token.accessToken })).status, 200);
-  assert.equal(broker.calls.at(-1).url, `https://api.intra.42.fr/v2${path.slice(4)}`);
+  assert.equal(broker.calls.at(-1).url, "https://profile.intra.42.fr/users/llopes-d/achievements");
   for (const invalid of [
     "/api/campus/0/achievements",
     "/api/campus/38/achievements/private",
@@ -455,38 +488,15 @@ test("forwards the campus achievement catalog with pagination and visibility fil
   }
 });
 
-test("allows all native read resources while restricting upstream URLs, methods and private user IDs", async () => {
+test("allows portal reads and rejects retired resources, arbitrary URLs and methods", async () => {
   const broker = service();
   const { accessToken: key } = await broker.login();
-  for (const path of [
-    "/me",
-    "/users/2",
-    "/users/2/coalitions",
-    "/users/2/locations?range[begin_at]=a,b&page[size]=100",
-    "/users/42/scale_teams?sort=-begin_at&page[size]=30",
-    "/me/scale_teams/as_corrector?filter[filled]=true",
-    "/users/42/correction_point_historics",
-    "/users/42/quests_users",
-    "/users/2/quests_users",
-    "/users/2/correction_point_historics",
-    "/users/2/scale_teams/as_corrector?filter[filled]=true",
-    "/scale_teams/9753130",
-    "/projects/42cursus-libft",
-    "/projects_users/9",
-    "/cursus/21/projects?filter[visible]=true&search[name]=libft",
-    "/projects?page[size]=20&page[number]=2",
-    "/campus?sort=name",
-    "/campus/38/events?filter[future]=true",
-    "/campus/38/locations?filter[active]=true",
-    "/blocs?filter[campus_id]=38",
-    "/clusters",
-    "/achievements?filter[visible]=true",
-    "/achievements_users?filter[user_id]=42&filter[rewarded]=true",
-  ])
+  for (const path of ["/me", "/campus?sort=name"])
     assert.equal((await broker.request(`/api${path}`, { key })).status, 200, path);
   for (const path of [
     "/users/2/scale_teams",
-    "/scale_teams/0",
+    "/users/2/locations",
+    "/projects_users/9",
     "/scale_teams/9753130/private",
     "/oauth/token",
     "/users/2/slots",
@@ -498,11 +508,6 @@ test("allows all native read resources while restricting upstream URLs, methods 
   ])
     assert.equal((await broker.request(`/api${path}`, { key })).status, 404, path);
   assert.equal((await broker.request("/api/me", { key, method: "POST" })).status, 404);
-  broker.state.status = 429;
-  const limited = await broker.request("/api/me", { key });
-  assert.equal(limited.status, 429);
-  assert.equal(limited.headers["retry-after"], "7");
-  assert.equal(limited.headers["x-total"], "60");
 });
 
 test("renews expired sessions, retries upstream failures and refuses revoked grants", async () => {
@@ -1150,13 +1155,13 @@ test("graph cursus selection forwards the requested official layout and rejects 
   const token = await s.login();
   assert.equal(
     (
-      await s.request("/api/holy-graph?login=student-a&campus=38&cursus_id=9&layout=1", {
+      await s.request("/api/holy-graph?login=student-a&campus=38&cursus_id=66&layout=1", {
         key: token.accessToken,
       })
     ).status,
     200,
   );
-  assert.ok(s.calls.some((call) => call.graphCourse === "9" && call.graphLayout));
+  assert.ok(s.calls.some((call) => call.graphCourse === "66" && call.graphLayout));
   assert.equal(
     (
       await s.request("/api/holy-graph?login=student-a&campus=38&cursus_id=invalid&layout=1", {

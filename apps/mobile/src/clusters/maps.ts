@@ -6,6 +6,8 @@ export type Cluster = { id: number; name: string; image: string; campus_id: numb
 export function verifiedCampusMaps(campusId: number): Cluster[] {
   return officialMaps.filter((map) => map.campus_id === campusId);
 }
+export const mappedCampusIds = [...new Set(officialMaps.map((map) => map.campus_id))];
+
 export function normalizeCluster(value: unknown, selectedCampusId?: number): Cluster {
   if (!value || typeof value !== "object") throw new Error("42 returned an invalid cluster.");
   const item = value as Record<string, unknown>;
@@ -30,7 +32,7 @@ export type Workstation = {
   id: number;
   host: string;
   end_at: string | null;
-  user: { id: number; login: string; image?: { link?: string; versions?: { small?: string } } };
+  user: { id?: number; login: string; image?: { link?: string; versions?: { small?: string } } };
 };
 
 export const lisboaMaps = verifiedCampusMaps(38);
@@ -57,11 +59,12 @@ export function mapInitialOffset(
   viewport: number[],
   seats: { x: number; y: number }[],
   scale: number,
+  margin = { x: 48, y: 32 },
 ) {
   if (!seats.length) return { x: 0, y: 0 };
   return {
-    x: Math.max(0, Math.min(...seats.map((seat) => seat.x)) - viewport[0] - 48) * scale,
-    y: Math.max(0, Math.min(...seats.map((seat) => seat.y)) - viewport[1] - 32) * scale,
+    x: Math.max(0, Math.min(...seats.map((seat) => seat.x)) - viewport[0] - margin.x) * scale,
+    y: Math.max(0, Math.min(...seats.map((seat) => seat.y)) - viewport[1] - margin.y) * scale,
   };
 }
 

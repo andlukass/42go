@@ -27,16 +27,16 @@ function browserRequest(req: IncomingMessage) {
       req.method === "POST" &&
       origin.origin === req.headers.origin &&
       (origin.host === req.headers.host ||
-        (process.env.INTRA42_FUNCTIONS === "1" &&
+        (process.env._42GO_FUNCTIONS === "1" &&
           [
-            process.env.INTRA42_PUBLIC_ORIGIN ?? "https://api-intra.web.app",
+            process.env._42GO_PUBLIC_ORIGIN,
             ...(process.env.FUNCTIONS_EMULATOR === "true"
               ? ["http://127.0.0.1:8787", "http://localhost:8787"]
               : []),
           ].includes(origin.origin))) &&
       (origin.protocol === "https:" ||
         (origin.protocol === "http:" && ["localhost", "127.0.0.1"].includes(origin.hostname))) &&
-      (process.env.INTRA42_FUNCTIONS === "1" ||
+      (process.env._42GO_FUNCTIONS === "1" ||
         ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress ?? ""))
     );
   } catch {
@@ -102,7 +102,7 @@ export function createBrowserLogin(
   function find(id: string) {
     const entry = transactions.get(id);
     if (entry && entry.expiresAt <= Date.now()) {
-      if (process.env.INTRA42_FUNCTIONS !== "1")
+      if (process.env._42GO_FUNCTIONS !== "1")
         void forget(id).catch(() => console.error("Could not release an expired sign-in session."));
       return;
     }
@@ -126,7 +126,7 @@ export function createBrowserLogin(
     entry.timer = setTimeout(() => expire(transaction.id), 60_000).unref();
     await persist();
     return {
-      redirect: `intra42://oauth?${new URLSearchParams({ state: entry.state, code: entry.code })}`,
+      redirect: `app42go://oauth?${new URLSearchParams({ state: entry.state, code: entry.code })}`,
     };
   }
   let activeLogin: { id: string; entry: Transaction } | undefined;
@@ -173,14 +173,14 @@ export function createBrowserLogin(
         res.end(signInPage(id, entry.csrf));
         return true;
       }
-      if (!browserRequest(req) || req.headers["x-intra42-csrf"] !== entry.csrf) {
+      if (!browserRequest(req) || req.headers["x-42go-csrf"] !== entry.csrf) {
         json(res, 403, { error: "Start sign-in from the 42go app." });
         return true;
       }
       if (url.searchParams.get("action") === "cancel") {
         await forget(id);
         json(res, 200, {
-          redirect: `intra42://oauth?${new URLSearchParams({ state: entry.state, error: "cancelled" })}`,
+          redirect: `app42go://oauth?${new URLSearchParams({ state: entry.state, error: "cancelled" })}`,
         });
         return true;
       }
@@ -196,6 +196,29 @@ export function createBrowserLogin(
           const session = await authenticate(body);
           if (session) json(res, 200, await complete(session, activeLogin));
           else json(res, 401, { error: "Invalid login or password." });
+        } else if (
+          process.env.FUNCTIONS_EMULATOR === "true" ||
+          (process.env.REVIEW_USERNAME && process.env.REVIEW_PASSWORD)
+        ) {
+          const body = await formBody(req, res);
+          if (!body) return true;
+          if (body.get("username")?.trim() === (process.env.REVIEW_USERNAME ?? "test")) {
+            const reviewModule =
+              process.env._42GO_FUNCTIONS === "1" ? "./review.js" : "./review/server.ts";
+            const review = await import(reviewModule);
+            const session = await review.authenticateReview(body);
+            if (session) json(res, 200, await complete(session, activeLogin));
+            else json(res, 401, { error: "Invalid login or password." });
+          } else {
+            const encoded = Buffer.from(body.toString());
+            Object.defineProperty(req, Symbol.asyncIterator, {
+              configurable: true,
+              value: async function* () {
+                yield encoded;
+              },
+            });
+            await login(req, res);
+          }
         } else {
           await login(req, res);
         }

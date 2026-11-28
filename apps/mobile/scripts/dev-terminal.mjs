@@ -2,11 +2,12 @@ import { stdin, stdout } from "node:process";
 import { createInterface, emitKeypressEvents } from "node:readline";
 import { stripVTControlCharacters } from "node:util";
 
-// Same service-log navigation as Delphi, with a combined view for both services.
+// Same service-log navigation as Delphi, with a combined view for all services.
 export function createDevTerminal(menu, names, interrupt) {
   const interactive = Boolean(stdin.isTTY && stdout.isTTY);
   const logs = new Map(["All", ...names].map((name) => [name, []]));
-  const shortcuts = "0 all logs · 1 Metro · 2 Backend · q addresses · Ctrl+C stop";
+  const serviceShortcuts = names.map((name, index) => `${index + 1} ${name}`).join(" · ");
+  const shortcuts = `0 all logs · ${serviceShortcuts} · q addresses · Ctrl+C stop`;
   const wasRaw = stdin.isRaw;
   let selected = "All";
   let redraw;

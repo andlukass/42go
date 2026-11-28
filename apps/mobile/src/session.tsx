@@ -21,8 +21,7 @@ type Session = {
   loading: boolean;
 };
 const context = createContext<Session | null>(null);
-export const review = __DEV__ && process.env.EXPO_PUBLIC_INTRA42_REVIEW === "1";
-const storageKey = review ? "intra42.review.v1" : "intra42.portal.v1";
+const storageKey = "42go.portal.v1";
 function serviceOrigin(value: string | undefined) {
   if (!value) return;
   try {
@@ -41,8 +40,8 @@ function serviceOrigin(value: string | undefined) {
     return undefined;
   }
 }
-export const broker = serviceOrigin(process.env.EXPO_PUBLIC_INTRA42_OAUTH_URL);
-export const demo = __DEV__ && process.env.EXPO_PUBLIC_INTRA42_DEMO === "1";
+export const broker = serviceOrigin(process.env.EXPO_PUBLIC_42GO_OAUTH_URL);
+export const demo = __DEV__ && process.env.EXPO_PUBLIC_42GO_DEMO === "1";
 const demoToken = { accessToken: "demo", expiresAt: Infinity };
 
 async function exchange(

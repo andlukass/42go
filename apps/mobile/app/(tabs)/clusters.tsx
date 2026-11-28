@@ -72,7 +72,6 @@ export default function Clusters() {
       const [, locations] = await Promise.all([
         client.refetchQueries({ queryKey: ["42", "clusters"], type: "active" }),
         occupancy.refetch(),
-        client.refetchQueries({ queryKey: ["42", "campuses"], type: "active" }),
       ]);
       const occupants = new Set(locations.data?.map((location) => location.user.id));
       await client.refetchQueries({

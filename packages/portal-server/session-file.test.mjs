@@ -8,6 +8,7 @@ import test from "node:test";
 const store = new URL("./session-store.ts", import.meta.url).href;
 const refresh = new URL("./refresh.ts", import.meta.url).href;
 const slots = new URL("./slots.ts", import.meta.url).href;
+const crypto = new URL("./session-crypto.ts", import.meta.url).href;
 const portal = new URL("../../apps/mobile/server/portal.ts", import.meta.url).href;
 const key = `portal_${"a".repeat(64)}`;
 const harness = `
@@ -25,13 +26,14 @@ request.newContext = async (options) => {
 const {readSessionRecords,writeSessionRecords}=await import(${JSON.stringify(store)});
 const {retainRefreshGrant}=await import(${JSON.stringify(refresh)});
 const {retainSlotSession}=await import(${JSON.stringify(slots)});
+const {hashSessionToken}=await import(${JSON.stringify(crypto)});
 `;
 function run(file, code) {
   const child = spawnSync(
     process.execPath,
     ["--experimental-strip-types", "--input-type=module", "-e", harness + code],
     {
-      env: { ...process.env, INTRA42_SESSION_FILE: file },
+      env: { ...process.env, _42GO_SESSION_FILE: file, _42GO_SESSION_SECRET: "e3".repeat(32) },
       encoding: "utf8",
       timeout: 15000,
     },
@@ -41,7 +43,7 @@ function run(file, code) {
 }
 
 test("native sessions, rotated refresh tokens, cookies and logout survive full process restarts", () => {
-  const directory = mkdtempSync(join(tmpdir(), "intra42-session-test-"));
+  const directory = mkdtempSync(join(tmpdir(), "42go-session-test-"));
   const file = join(directory, "sessions.json");
   try {
     run(
@@ -49,13 +51,14 @@ test("native sessions, rotated refresh tokens, cookies and logout survive full p
       `
       const grant=await retainRefreshGrant({endpoint:'https://auth.42.fr/auth/realms/students-42/protocol/openid-connect/token',clientId:'fake-client',refreshToken:'initial-test-refresh',expiresIn:3600});
       await retainSlotSession(grant.key,3600,[{name:'test-cookie',value:'test-cookie-value',domain:'profile.intra.42.fr',path:'/',expires:-1,httpOnly:true,secure:true,sameSite:'Lax'}]);
-      await writeSessionRecords('native', [{key:${JSON.stringify(key)},access_token:'test-access',expires_in:300,refresh_session:grant.key,userId:42,expiresAt:Date.now()+300000,deadline:Date.now()+3600000}]);
+      await writeSessionRecords('native', [{key:hashSessionToken(${JSON.stringify(key)}),access_token:'test-access',expires_in:300,refresh_session:grant.key,userId:42,expiresAt:Date.now()+300000,deadline:Date.now()+3600000}]);
     `,
     );
     assert.equal(statSync(file).mode & 0o777, 0o600);
     assert.equal(statSync(directory).mode & 0o777, 0o700);
     const saved = JSON.parse(readFileSync(file, "utf8"));
     assert.equal(saved.collections.native.length, 1);
+    assert.ok(!readFileSync(file, "utf8").includes(key));
     assert.ok(!readFileSync(file, "utf8").includes('"timer"'));
     run(
       file,
@@ -66,11 +69,11 @@ test("native sessions, rotated refresh tokens, cookies and logout survive full p
         return Response.json({access_token:'new-test-access',refresh_token:'rotated-test-refresh',expires_in:300,refresh_expires_in:3600});
       };
       const {handlePortal,portalIdentity}=await import(${JSON.stringify(portal)});
-      assert.equal(portalIdentity({headers:{authorization:'Bearer ${key}'}}).id,42);
+      assert.equal(portalIdentity({headers:{authorization:'Bearer ${key}'},socket:{remoteAddress:'127.0.0.1'}}).id,42);
       async function call(path,method='POST'){
         let output;
         const res={setHeader(){},writeHead(status){this.statusCode=status;return this;},end(body){output={status:this.statusCode,body:JSON.parse(body)};}};
-        await handlePortal({url:path,method,headers:{authorization:'Bearer ${key}'},socket:{remoteAddress:'127.0.0.1'}},res,new URL(path,'http://localhost'),()=>{throw Error('No external API reads allowed');});
+        await handlePortal({url:path,method,headers:{authorization:'Bearer ${key}'},socket:{remoteAddress:'127.0.0.1'}},res,new URL(path,'http://localhost'));
         return output;
       }
       assert.equal((await call('/session/restore')).body.accessToken,${JSON.stringify(key)});
@@ -87,7 +90,7 @@ test("native sessions, rotated refresh tokens, cookies and logout survive full p
       `
       const {handlePortal}=await import(${JSON.stringify(portal)});
       let status;
-      await handlePortal({url:'/session/logout',method:'POST',headers:{authorization:'Bearer ${key}'},socket:{remoteAddress:'127.0.0.1'}},{writeHead(value){status=value;return this;},end(){}},new URL('http://localhost/session/logout'),()=>{throw Error('Unexpected API read');});
+      await handlePortal({url:'/session/logout',method:'POST',headers:{authorization:'Bearer ${key}'},socket:{remoteAddress:'127.0.0.1'}},{writeHead(value){status=value;return this;},end(){}},new URL('http://localhost/session/logout'));
       assert.equal(status,200);
     `,
     );
@@ -95,7 +98,7 @@ test("native sessions, rotated refresh tokens, cookies and logout survive full p
       file,
       `
       const {portalIdentity}=await import(${JSON.stringify(portal)});
-      assert.equal(portalIdentity({headers:{authorization:'Bearer ${key}'}}),undefined);
+      assert.equal(portalIdentity({headers:{authorization:'Bearer ${key}'},socket:{remoteAddress:'127.0.0.1'}}),undefined);
       assert.equal(readSessionRecords('refresh').length,0);
       assert.equal(readSessionRecords('calendar').length,0);
     `,
@@ -106,16 +109,16 @@ test("native sessions, rotated refresh tokens, cookies and logout survive full p
 });
 
 test("expired sessions are not restored and corrupt files fail without printing their contents", () => {
-  const directory = mkdtempSync(join(tmpdir(), "intra42-expired-test-"));
+  const directory = mkdtempSync(join(tmpdir(), "42go-expired-test-"));
   const file = join(directory, "sessions.json");
   try {
     run(
       file,
-      `await writeSessionRecords('native',[{key:${JSON.stringify(key)},access_token:'expired',expires_in:300,userId:42,expiresAt:1,deadline:1}]);`,
+      `await writeSessionRecords('native',[{key:hashSessionToken(${JSON.stringify(key)}),access_token:'expired',expires_in:300,userId:42,expiresAt:1,deadline:1}]);`,
     );
     run(
       file,
-      `const {portalIdentity}=await import(${JSON.stringify(portal)});assert.equal(portalIdentity({headers:{authorization:'Bearer ${key}'}}),undefined);`,
+      `const {portalIdentity}=await import(${JSON.stringify(portal)});assert.equal(portalIdentity({headers:{authorization:'Bearer ${key}'},socket:{remoteAddress:'127.0.0.1'}}),undefined);`,
     );
     writeFileSync(file, "private-test-token-invalid-json");
     const child = spawnSync(
@@ -126,7 +129,7 @@ test("expired sessions are not restored and corrupt files fail without printing 
         "-e",
         `await import(${JSON.stringify(store)});`,
       ],
-      { env: { ...process.env, INTRA42_SESSION_FILE: file }, encoding: "utf8" },
+      { env: { ...process.env, _42GO_SESSION_FILE: file }, encoding: "utf8" },
     );
     assert.notEqual(child.status, 0);
     assert.ok(!child.stderr.includes("private-test-token"));
@@ -136,7 +139,7 @@ test("expired sessions are not restored and corrupt files fail without printing 
 });
 
 test("concurrent renewal exchanges once, temporary failures preserve the grant, and rejection removes it", () => {
-  const directory = mkdtempSync(join(tmpdir(), "intra42-renewal-test-"));
+  const directory = mkdtempSync(join(tmpdir(), "42go-renewal-test-"));
   const file = join(directory, "sessions.json");
   try {
     run(

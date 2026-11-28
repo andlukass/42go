@@ -9,7 +9,8 @@
     "./slots": "./slots.ts",
     "./http": "./http.ts",
     "./session-store": "./session-store.ts",
-    "./session-runtime": "./session-runtime.ts"
+    "./session-runtime": "./session-runtime.ts",
+    "./session-crypto": "./session-crypto.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

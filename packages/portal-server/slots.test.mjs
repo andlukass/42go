@@ -11,6 +11,11 @@ import {
   projectFinishAction,
   projectUnregistration,
 } from "./project-details.ts";
+import {
+  parseProjectGraph,
+  parseProjectGraphCourses,
+  parseProjectGraphStates,
+} from "./projects.ts";
 
 const source = stripTypeScriptTypes(readFileSync(new URL("./slots.ts", import.meta.url), "utf8"))
   .replace(/^import[\s\S]*?from ["'][^"']+["'];?\n/gm, "")
@@ -63,7 +68,7 @@ async function fixture() {
     },
   };
   await runInNewContext(
-    `(async()=>{${source}\nObject.assign(api,{ retainSlotSession,managePortalSlots,unregisterPortalProject,readPortalProjectDetails,finishPortalProject });})()`,
+    `(async()=>{${source}\nObject.assign(api,{ retainSlotSession,managePortalSlots,unregisterPortalProject,readPortalProjectDetails,finishPortalProject,readPortalProjectGraphStates });})()`,
     {
       api,
       onSessionReload: (callback) => callback(),
@@ -72,8 +77,12 @@ async function fixture() {
       parseProjectTeams,
       projectUnregistration,
       projectFinishAction,
+      parseProjectGraph,
+      parseProjectGraphCourses,
+      parseProjectGraphStates,
       createHash,
       URL,
+      URLSearchParams,
       Date,
       request: { newContext: async () => context },
       readSessionRecords: () => [],
@@ -95,6 +104,7 @@ async function fixture() {
   return {
     state,
     writes,
+    graph: (cursus) => api.readPortalProjectGraphStates("local", "student-a", "38", cursus, true),
     details: (slug, enrollmentId) =>
       api.readPortalProjectDetails("local", slug, true, enrollmentId),
     finish: (slug, teamId) => api.finishPortalProject("local", slug, teamId),
@@ -112,6 +122,36 @@ async function fixture() {
     },
   };
 }
+
+test("project graph uses the official default and requests each offered course's own layout", async () => {
+  const f = await fixture();
+  const origin = "https://projects.intra.42.fr";
+  const page = `${origin}/projects/graph?login=student-a`;
+  const courseUrl = (id) =>
+    `${origin}/project_data.json?cursus_id=${id}&campus_id=38&login=student-a`;
+  f.state.reads = [];
+  f.state.details = {
+    [page]: {
+      body: `<select id="graph_cursus"><option value="9">C Piscine</option><option value="66" selected>C-Piscine-Reloaded</option></select>`,
+    },
+    [courseUrl(66)]: {
+      body: [{ project_id: 60, name: "Reloaded", slug: "reloaded", x: 12, y: 34 }],
+    },
+    [courseUrl(9)]: {
+      body: [{ project_id: 90, name: "Shell", slug: "shell", x: 56, y: 78 }],
+    },
+  };
+  const initial = await f.graph();
+  assert.equal(initial.cursusId, 66);
+  assert.deepEqual(
+    initial.courses.map(({ id }) => id),
+    [9, 66],
+  );
+  assert.equal(initial.nodes[0].slug, "reloaded");
+  assert.equal((await f.graph("9")).nodes[0].slug, "shell");
+  await assert.rejects(f.graph("21"), /did not offer this course/);
+  assert.deepEqual(f.state.reads, [page, courseUrl(66), page, courseUrl(9), page]);
+});
 
 test("cancellation preserves all quarter IDs when the official calendar clips exact query boundaries", async () => {
   const f = await fixture();

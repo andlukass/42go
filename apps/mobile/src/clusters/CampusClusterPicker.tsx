@@ -1,11 +1,26 @@
 import { useState } from "react";
 import { Keyboard, Pressable, StyleSheet, Text, View } from "react-native";
-import { type Campus, useCampuses } from "../api";
+import type { Campus } from "../api";
 import { SearchField } from "../SearchField";
+import { demo, useSession } from "../session";
 import { theme } from "../theme";
-import { Button, QueryMessage, styles } from "../ui";
+import { styles } from "../ui";
+import campusCatalog from "./campuses.json";
 import { countryFlag } from "./countryFlag";
-import { verifiedCampusMaps } from "./maps";
+import { lisboaMaps, mappedCampusIds, verifiedCampusMaps } from "./maps";
+
+const campusById: Partial<Record<number, Omit<Campus, "id">>> = campusCatalog;
+const campuses = mappedCampusIds
+  .map((id): Campus => ({ id, ...(campusById[id] ?? { name: `Campus ${id}` }) }))
+  .sort((first, second) => first.name.localeCompare(second.name));
+
+function searchKey(value: string) {
+  return value
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLocaleLowerCase()
+    .replace(/[-\s]+/g, "");
+}
 
 export function CampusClusterPicker({
   selectedCampusId,
@@ -14,14 +29,14 @@ export function CampusClusterPicker({
   selectedCampusId?: number;
   onSelect: (campus: Campus, mapId: number) => void;
 }) {
-  const campuses = useCampuses();
+  const { token } = useSession();
   const [search, setSearch] = useState("");
-  const matches =
-    campuses.data?.filter(
-      (campus) =>
-        verifiedCampusMaps(campus.id).length > 0 &&
-        campus.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
-    ) ?? [];
+  const query = searchKey(search);
+  const matches = campuses.filter(
+    ({ id, name }) =>
+      (!(demo || token?.review) || id === lisboaMaps[0]?.campus_id) &&
+      searchKey(name).includes(query),
+  );
   return (
     <View style={s.content}>
       <Text accessibilityRole="header" style={s.title}>
@@ -61,18 +76,7 @@ export function CampusClusterPicker({
         </Pressable>
       ))}
       {!matches.length && (
-        <QueryMessage
-          pending={campuses.isPending}
-          error={campuses.error}
-          empty={
-            search.trim()
-              ? "No campuses with available maps match your search."
-              : "No campuses with available maps."
-          }
-        />
-      )}
-      {campuses.isError && (
-        <Button title="Retry campuses" onPress={() => void campuses.refetch()} />
+        <Text style={styles.muted}>No campuses with available maps match your search.</Text>
       )}
     </View>
   );

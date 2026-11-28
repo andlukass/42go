@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#1b2230" />
+    <link rel="icon" type="image/png" sizes="64x64" href="/src/favicon.png" />
+    <meta name="description" content="How the 42go app and website handle personal data." />
+    <title>Privacy Policy · 42go</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+    <link rel="stylesheet" href="/src/legal.css" />
+  </head>
+  <body class="min-h-dvh bg-(--brand-night) px-7 py-12 text-white sm:py-16">
+    <header class="mx-auto mb-12 flex max-w-2xl justify-center">
+      <a href="../" aria-label="Back to 42go" class="inline-flex min-h-12 items-center rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4">
+        <img src="/src/wordmark.svg" alt="" width="120" height="59" />
+      </a>
+    </header>
+    <main class="mx-auto max-w-2xl">
+      <article>
+        <h1 class="text-4xl font-semibold tracking-tight sm:text-5xl">Privacy Policy</h1>
+        <p class="mt-3 text-sm text-slate-300">Last updated <time datetime="2026-11-28">November 28, 2026</time></p>
+        <div class="legal-copy mt-8">
+          <p>This policy explains how the independently maintained 42go app and website handle personal data. 42 manages the underlying Intra accounts and records.</p>
+
+          <section>
+            <h2>Data we handle</h2>
+            <ul>
+              <li><strong>Sign-in.</strong> The 42go sign-in service receives your 42 login or email and password and forwards them to 42 to authenticate you. 42go does not store your password. The service keeps session identifiers, tokens, and cookies needed to maintain your connection to 42.</li>
+              <li><strong>Intra information.</strong> When you use the app, 42go retrieves information made available by 42, such as profiles and photos, campus and workstation information, projects, evaluations and feedback, event registrations, and time logged on campus. The app can also show information that the Intra makes available about other students.</li>
+              <li><strong>Actions you request.</strong> The service sends details of actions you confirm, such as changes to evaluation slots and event registrations, to 42 so the Intra can record them.</li>
+              <li><strong>Technical information.</strong> The infrastructure serving the app and website receives network and request information, such as IP addresses, timestamps, and requested URLs. This information can be used to deliver the service, diagnose failures, and prevent misuse.</li>
+            </ul>
+          </section>
+
+          <section>
+            <h2>Why we use this data</h2>
+            <p>We use sign-in and Intra data to provide the features you request. Where the GDPR applies, we rely on the need to provide that service for this processing, and on our legitimate interests in operating, securing, and troubleshooting 42go for necessary technical processing. Sign-in is needed for the app’s authenticated features. 42go does not sell personal data or use it for advertising.</p>
+          </section>
+
+          <section>
+            <h2>Storage and retention</h2>
+            <p>The app keeps its session key in the device’s secure storage. The backend stores session data in private Firebase Firestore records. The app also caches certain information, including profile thumbnails and achievement images, on the device for faster loading.</p>
+            <p>Sign-in transactions expire when they are no longer needed. Session credentials are kept for the life of the session and cleared from active use when you sign out or they expire. Signing out clears the app’s session and in-memory query cache. Device file caches can persist until their cache period ends or you clear app data. Operational logs follow the retention settings of the hosting services.</p>
+          </section>
+
+          <section>
+            <h2>Service providers and external sites</h2>
+            <p>42 receives authentication information and requests made through the app. Google Cloud and Firebase provide backend hosting and storage. The 42go sign-in page loads a font from Adobe Fonts. Store and GitHub links take you to services with their own privacy practices. For information about applicable international transfers or safeguards, contact the maintainer.</p>
+          </section>
+
+          <section>
+            <h2>Your choices and rights</h2>
+            <p>You can sign out directly from the app. For changes or deletion of records held by 42, contact 42 or your campus. Depending on applicable law, you can ask 42go for access, correction, deletion, restriction, or a portable copy of personal data it holds about you, and you can object to certain processing. You can also contact your local data protection authority. In Portugal, that authority is the <a href="https://www.cnpd.pt/cidadaos/participacoes/">CNPD</a>.</p>
+          </section>
+
+          <section>
+            <h2>Contact</h2>
+            <p>For privacy questions and requests, contact the <a href="https://github.com/andlukass">42go project maintainer on GitHub</a> to arrange a private channel. Keep personal data, credentials, and screenshots containing account information out of public posts. You can also read the <a href="../terms/">Terms of Use</a>.</p>
+          </section>
+        </div>
+      </article>
+    </main>
+  </body>
+</html>

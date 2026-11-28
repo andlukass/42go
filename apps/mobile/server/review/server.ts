@@ -1,53 +1,50 @@
-import { execFile } from "node:child_process";
-import { createHash, randomBytes, randomInt } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { createServer, type IncomingMessage } from "node:http";
-import { promisify } from "node:util";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { json } from "@42go/portal-server/http";
+import { hashSessionToken } from "@42go/portal-server/session-crypto";
+import { getApps, initializeApp } from "firebase-admin/app";
+import { getStorage } from "firebase-admin/storage";
 import type { CompletedEvaluation, EvaluationPoint, Profile, Slot } from "../../src/api.js";
+import type { Workstation } from "../../src/clusters/maps.js";
 import type { MarkedProject } from "../../src/home/marks.js";
 import type { OfficialProjectOverview } from "../../src/projects/overview.js";
 import type { Token } from "../../src/session-token.js";
-import { createBrowserLogin } from "../browser-login.ts";
 import { reviewAgenda, timeZone } from "./agenda.ts";
 import { fillReviewLogtime, readReviewLogtime } from "./logtime.ts";
 import { catalog, type ReviewFixtures, type ReviewProject, seedCatalog } from "./seed.ts";
-import { db } from "./store.ts";
+import { db, reviewCollection, reviewSessions } from "./store.ts";
 
-const { REVIEW_USERNAME, REVIEW_PASSWORD, PORT = "8791" } = process.env;
-if (!REVIEW_USERNAME || !REVIEW_PASSWORD)
-  throw new Error("Configure the local review credentials.");
+const localReview =
+  process.env.FUNCTIONS_EMULATOR === "true" || !!process.env.FIRESTORE_EMULATOR_HOST;
+const REVIEW_USERNAME = process.env.REVIEW_USERNAME ?? (localReview ? "test" : "");
+const REVIEW_PASSWORD = process.env.REVIEW_PASSWORD ?? (localReview ? "123456" : "");
+if (!REVIEW_USERNAME || !REVIEW_PASSWORD) throw new Error("Configure the review credentials.");
 const userId = 1;
+const reviewAccountPortrait = "test";
 const campus = { id: 38, name: "Lisboa", time_zone: timeZone };
-const slotsDoc = db.doc("review/slots");
+const slotsDoc = db.doc(`${reviewCollection}/slots`);
 function sessionDoc(key: string) {
-  return db.collection("reviewSessions").doc(createHash("sha256").update(key).digest("hex"));
+  return db.collection(reviewSessions).doc(hashSessionToken(key, "review"));
 }
-const nativeRequest = (req: IncomingMessage) =>
-  !req.headers.origin && !req.headers["sec-fetch-site"] && req.socket.remoteAddress === "127.0.0.1";
 const discard = async (key: string) => {
   await sessionDoc(key).delete();
 };
-const signIn = createBrowserLogin(
-  nativeRequest,
-  async () => {
-    throw new Error("Review uses local authentication.");
-  },
-  discard,
-  async (body) => {
-    if (
-      body.get("username")?.trim() !== REVIEW_USERNAME ||
-      body.get("password") !== REVIEW_PASSWORD
-    )
-      return null;
-    await Promise.all([reviewAgenda(), fillReviewLogtime(userId)]);
-    const accessToken = `portal_${randomBytes(32).toString("hex")}`;
-    const token = { accessToken, expiresAt: Date.now() + 86_400_000 };
-    await sessionDoc(accessToken).create({ expiresAt: token.expiresAt });
-    return token;
-  },
-);
-
+export const discardReviewSession = discard;
+export async function authenticateReview(body: URLSearchParams): Promise<Token | null> {
+  if (body.get("username")?.trim() !== REVIEW_USERNAME || body.get("password") !== REVIEW_PASSWORD)
+    return null;
+  await seedCatalog();
+  await Promise.all([reviewAgenda(), fillReviewLogtime(userId)]);
+  const accessToken = `portal_${randomBytes(32).toString("hex")}`;
+  const token = { accessToken, expiresAt: Date.now() + 86_400_000, review: true };
+  await sessionDoc(accessToken).create({ expiresAt: token.expiresAt });
+  return token;
+}
+export async function isReviewSession(req: IncomingMessage) {
+  const key = req.headers.authorization?.match(/^Bearer (portal_[a-f0-9]{64})$/)?.[1];
+  return !!key && ((await sessionDoc(key).get()).get("expiresAt") ?? 0) > Date.now();
+}
 class RequestError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -156,10 +153,9 @@ function toProject(project: ReviewProject) {
 }
 
 const emptyLists =
-  /^\/(?:me\/evaluations|achievements_users|blocs|campus\/38\/(?:achievements|locations)|users\/\d+\/(?:coalitions|scale_teams))$/;
+  /^\/(?:me\/evaluations|achievements_users|blocs|campus\/38\/achievements|users\/\d+\/(?:coalitions|scale_teams))$/;
 
 const portraitBucket = process.env.REVIEW_PORTRAITS_BUCKET;
-const run = promisify(execFile);
 const photos = new Map<string, Promise<string>>();
 
 function portraitSource(login: string) {
@@ -171,13 +167,13 @@ async function portrait(login: string, size: "small" | "full") {
   let pending = photos.get(file);
   if (!pending) {
     const local = new URL(`./portraits/${file}`, import.meta.url);
+    if (portraitBucket && !getApps().length) initializeApp();
     const bytes = portraitBucket
-      ? run("gcloud", ["storage", "cat", `gs://${portraitBucket}/review-portraits-v1/${file}`], {
-          encoding: "buffer",
-          timeout: 8000,
-          maxBuffer: 1024 * 1024,
-        })
-          .then(({ stdout }) => stdout)
+      ? getStorage()
+          .bucket(portraitBucket)
+          .file(`review-portraits-v1/${file}`)
+          .download()
+          .then(([data]) => data)
           .catch(() => readFile(local))
       : readFile(local);
     pending = bytes.then((value) => `data:image/jpeg;base64,${value.toString("base64")}`);
@@ -208,10 +204,34 @@ async function readApi(path: string, query: URLSearchParams) {
   const { projects, students, evaluations } = (await catalog.get()).data() as ReviewFixtures & {
     projects: ReviewProject[];
   };
+  const reviewSeats = [
+    "c1r1s2",
+    "c1r1s3",
+    "c1r2s6",
+    "c1r3s1",
+    "c1r3s7",
+    "c1r4s4",
+    "c1r4s5",
+    "c1r5s2",
+    "c1r5s8",
+    "c1r6s5",
+  ];
+  const seatedStudents = students.map((student, index) => ({
+    ...student,
+    location: reviewSeats[index],
+  }));
+  if (path === `/campus/${campus.id}/locations` && query.get("filter[active]") === "true") {
+    return seatedStudents.map(({ id, login, location }) => ({
+      id,
+      host: location,
+      end_at: null,
+      user: { id, login, image: { versions: { small: portraitSource(login) } } },
+    })) satisfies Workstation[];
+  }
   const login = REVIEW_USERNAME?.toLowerCase() ?? "test";
   const people = [
     { id: userId, login, displayname: "Test Student", level: 3.7, location: undefined },
-    ...students,
+    ...seatedStudents,
   ];
   const locations = /^\/users\/(\d+)\/locations$/.exec(path);
   if (locations && people.some(({ id }) => id === Number(locations[1])))
@@ -295,16 +315,10 @@ async function readApi(path: string, query: URLSearchParams) {
   if (person) {
     if (person.id !== userId) await fillReviewLogtime(person.id);
     const peer = students.find(({ id }) => id === person.id);
+    const source = portraitSource(person.id === userId ? reviewAccountPortrait : person.login);
     return {
       ...person,
-      ...(person.id !== userId
-        ? {
-            image: {
-              link: `${portraitSource(person.login)}:full`,
-              versions: { small: portraitSource(person.login) },
-            },
-          }
-        : {}),
+      image: { link: `${source}:full`, versions: { small: source } },
       email: `${person.login}@example.test`,
       wallet: 240,
       correction_point: pointHistory(person.id)[0]?.total ?? 5,
@@ -347,7 +361,7 @@ async function readApi(path: string, query: URLSearchParams) {
         )
         .map(({ login, id }) => ({
           login,
-          ...(id !== userId ? { cdn_uri: portraitSource(login) } : {}),
+          cdn_uri: portraitSource(id === userId ? reviewAccountPortrait : login),
         })),
       projects: projects.filter(({ name }) => name.toLowerCase().includes(search)).map(toProject),
     };
@@ -391,7 +405,11 @@ async function readApi(path: string, query: URLSearchParams) {
     throw new RequestError(404, "Evaluation not found.");
   }
   if (path === "/holy-graph") {
+    if (query.has("cursus_id") && query.get("cursus_id") !== "21")
+      throw new RequestError(400, "This course is unavailable in the review environment.");
     return {
+      courses: [{ id: 21, label: "42cursus" }],
+      cursusId: 21,
       variant: "default",
       rings: [153, 287].map((radius) => ({ x: 360, y: 360, radius, state: "" })),
       nodes: projects.map(({ id, name, slug, x, y, description, hours }) => ({
@@ -405,11 +423,7 @@ async function readApi(path: string, query: URLSearchParams) {
         duration: `${hours} hours`,
       })),
       states: projects.map(({ id, state }) => ({ id, state })),
-      edges: projects.flatMap(({ x, y, prerequisites }) =>
-        projects
-          .filter(({ id }) => (prerequisites as readonly number[]).includes(id))
-          .map((parent) => [parent.x, parent.y, x, y]),
-      ),
+      edges: [],
     };
   }
   if (path === "/me/project-list") {
@@ -477,16 +491,14 @@ async function readApi(path: string, query: URLSearchParams) {
   throw new RequestError(404, "This resource is unavailable in the review environment.");
 }
 
-await seedCatalog();
-
-createServer(async (req, res) => {
+export async function handleReview(req: IncomingMessage, res: ServerResponse) {
   try {
-    const url = new URL(req.url ?? "/", `http://127.0.0.1:${PORT}`);
+    const url = new URL(req.url ?? "/", "http://localhost");
     const path = url.pathname;
     if (req.method === "GET" && path === "/health")
-      return json(res, 200, { service: "intra42-review" });
-    if (await signIn(req, res, url)) return;
-    if (!nativeRequest(req)) throw new RequestError(403, "Native app requests only.");
+      return json(res, 200, { service: "42go-review" });
+    if (req.headers.origin || req.headers["sec-fetch-site"])
+      throw new RequestError(403, "Native app requests only.");
     const key = req.headers.authorization?.slice(7) ?? "";
     const expiresAt =
       req.headers.authorization?.startsWith("Bearer ") && /^portal_[a-f0-9]{64}$/.test(key)
@@ -494,7 +506,7 @@ createServer(async (req, res) => {
         : undefined;
     if (typeof expiresAt !== "number" || expiresAt <= Date.now())
       throw new RequestError(401, "Sign in to the review account.");
-    const session: Token = { accessToken: key, expiresAt };
+    const session: Token = { accessToken: key, expiresAt, review: true };
     if (req.method === "POST" && path === "/session/restore") return json(res, 200, session);
     if (req.method === "POST" && path === "/session/logout") {
       await discard(key);
@@ -504,18 +516,19 @@ createServer(async (req, res) => {
       const students = (await catalog.get()).get("students") as ReviewFixtures["students"];
       const source = url.searchParams.get("source");
       const size = path === "/avatar" ? url.searchParams.get("size") : "small";
-      const student = students.find(({ id, login }) =>
-        path === "/avatar"
-          ? String(id) === url.searchParams.get("userId")
-          : source === portraitSource(login),
+      const person = [{ id: userId, login: reviewAccountPortrait }, ...students].find(
+        ({ id, login }) =>
+          path === "/avatar"
+            ? String(id) === url.searchParams.get("userId")
+            : source === portraitSource(login),
       );
-      if (!student || (size !== "small" && size !== "full"))
+      if (!person || (size !== "small" && size !== "full"))
         throw new RequestError(404, "Photo not found.");
-      const uri = await portrait(student.login, size);
+      const uri = await portrait(person.login, size);
       return json(
         res,
         200,
-        path === "/avatar" ? { uri, userId: student.id, size } : { uri, source },
+        path === "/avatar" ? { uri, userId: person.id, size } : { uri, source },
       );
     }
     if (req.method === "GET" && path.startsWith("/api/"))
@@ -538,4 +551,4 @@ createServer(async (req, res) => {
     console.error("Review request failed", error);
     json(res, 503, { error: "The review data service is unavailable." });
   }
-}).listen(Number(PORT), "127.0.0.1", () => console.log(`Review service listening on ${PORT}`));
+}

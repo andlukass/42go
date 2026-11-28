@@ -1,28 +1,11 @@
 import type { Profile } from "../api";
 
 export type Coalition = { id: number; name: string; color: string | null };
-export type CoalitionBloc = {
-  campus_id: number;
-  cursus_id: number;
-  coalitions: Coalition[];
-};
-
-export function coalitionsByCourse(memberships: Coalition[], blocs: CoalitionBloc[]) {
-  const memberIds = new Set(memberships.map(({ id }) => id));
-  const coalitions = new Map<number, Coalition>();
-  for (const bloc of blocs) {
-    if (coalitions.has(bloc.cursus_id)) continue;
-    const coalition = bloc.coalitions.find(({ id }) => memberIds.has(id));
-    if (coalition) coalitions.set(bloc.cursus_id, coalition);
-  }
-  return coalitions;
-}
-
 export function defaultProfileCourse(
   courses: NonNullable<Profile["cursus_users"]>,
   coalitions: ReadonlyMap<number, Coalition>,
 ) {
-  // The public API lists the Piscine first even when the portal opens the Core.
+  // The Core takes priority once the student has started it.
   return (
     courses.find(({ cursus, level }) => cursus.slug === "42cursus" && level > 0) ??
     courses.find(({ cursus }) => coalitions.has(cursus.id)) ??

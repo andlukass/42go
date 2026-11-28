@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { test } from "node:test";
 
-const base = "http://127.0.0.1:8791";
+const base = process.env.REVIEW_TEST_ORIGIN ?? "http://127.0.0.1:8787";
 async function request(path, { token, form, data, headers } = {}) {
   const response = await fetch(base + path, {
     method: form || data ? "POST" : "GET",
@@ -22,7 +22,7 @@ async function request(path, { token, form, data, headers } = {}) {
 }
 
 test("review login, fictional graph, dated events, and transactional slots", async () => {
-  assert.equal((await request("/health")).body.service, "intra42-review");
+  assert.equal((await request("/health")).body.service, "42go-sign-in");
   assert.equal((await request("/api/me")).status, 401);
   const state = randomBytes(32).toString("hex");
   const verifier = randomBytes(32).toString("hex");
@@ -37,7 +37,7 @@ test("review login, fictional graph, dated events, and transactional slots", asy
     /name="csrf" value="([a-f0-9]{64})"/.exec(page.body)?.[1] ??
     /data-csrf="([a-f0-9]{64})"/.exec(page.body)?.[1];
   assert.ok(csrf);
-  const headers = { Origin: base, "x-intra42-csrf": csrf };
+  const headers = { Origin: base, "x-42go-csrf": csrf };
   const username = process.env.REVIEW_USERNAME;
   const password = process.env.REVIEW_PASSWORD;
   assert.equal(
@@ -63,13 +63,25 @@ test("review login, fictional graph, dated events, and transactional slots", asy
   const api = (path, data) => request(`/api${path}`, { token, data });
   const profile = (await api("/me")).body;
   assert.equal(profile.login, username.toLowerCase());
+  assert.equal(profile.image.versions.small, "review-portrait-v1:test");
+  const testThumbnail = await request(`/avatar?userId=${profile.id}&size=small`, { token });
+  const testPortrait = await request(`/avatar?userId=${profile.id}&size=full`, { token });
+  assert.equal(testThumbnail.status, 200);
+  assert.equal(testPortrait.status, 200);
+  assert.match(testThumbnail.body.uri, /^data:image\/jpeg;base64,/);
+  assert.match(testPortrait.body.uri, /^data:image\/jpeg;base64,/);
+  assert.ok(testPortrait.body.uri.length > testThumbnail.body.uri.length);
   const projects = (await api("/me/project-list")).body.items;
-  const graph = (await api("/holy-graph")).body;
+  const graph = (await api("/holy-graph?layout=1")).body;
+  assert.equal(graph.cursusId, 21);
+  assert.deepEqual(graph.courses, [{ id: 21, label: "42cursus" }]);
+  assert.equal((await api("/holy-graph?layout=1&cursus_id=66")).status, 400);
   assert.deepEqual(
     graph.nodes.map(({ slug }) => slug),
     projects.map(({ slug }) => slug),
   );
-  assert.ok(graph.edges.length > 0);
+  assert.deepEqual(graph.edges, []);
+  assert.equal(graph.rings.length, 2);
   assert.equal((await api(`/projects/${projects[0].slug}/overview`)).body.name, projects[0].name);
 
   const search = (await api("/search?query=alice")).body;
@@ -83,6 +95,30 @@ test("review login, fictional graph, dated events, and transactional slots", asy
   const peer = (await api("/users/by-login/acourvai")).body;
   assert.equal(peer.displayname, "Alice Courvaix");
   assert.equal((await api(`/users/${peer.id}`)).body.login, peer.login);
+  const occupancy = await api("/campus/38/locations?filter[active]=true&sort=id&page[number]=1");
+  assert.equal(occupancy.status, 200);
+  assert.deepEqual(
+    occupancy.body.map(({ host }) => host),
+    [
+      "c1r1s2",
+      "c1r1s3",
+      "c1r2s6",
+      "c1r3s1",
+      "c1r3s7",
+      "c1r4s4",
+      "c1r4s5",
+      "c1r5s2",
+      "c1r5s8",
+      "c1r6s5",
+    ],
+  );
+  assert.ok(occupancy.body.every(({ end_at }) => end_at === null));
+  assert.deepEqual(occupancy.body[0].user, {
+    id: peer.id,
+    login: peer.login,
+    image: { versions: { small: peer.image.versions.small } },
+  });
+  assert.equal(occupancy.body[0].host, peer.location);
   const full = await request(`/avatar?userId=${peer.id}&size=full`, { token });
   assert.equal(full.status, 200);
   assert.ok(full.body.uri.length > photo.body.uri.length);

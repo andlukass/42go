@@ -49,8 +49,8 @@ test("project links from another profile read that user rather than the connecte
   assert.equal(paths[0], "/users/146577");
   assert.ok(!paths.includes("/me"));
 });
-test("generic project links retain the connected user context", () =>
-  assert.equal(requestedProfiles(undefined)[0], "/me"));
+test("generic project links open the public portal overview", () =>
+  assert.ok(requestedProfiles(undefined).includes("/projects/42cursus-ft_printf/overview")));
 test("invalid explicit owners never fall back to the connected profile", () => {
   for (const id of ["0", "../me", "NaN", "9007199254740992"]) {
     const paths = requestedProfiles(id);

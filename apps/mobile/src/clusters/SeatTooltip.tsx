@@ -52,7 +52,10 @@ export function SeatTooltip({
           accessibilityLabel={`View ${occupant.user.login}'s profile`}
           onPress={() => {
             onClose();
-            router.push({ pathname: "/profile/[id]", params: { id: occupant.user.id } });
+            router.push({
+              pathname: "/profile/[id]",
+              params: { id: occupant.user.id ?? occupant.user.login },
+            });
           }}
           style={[s.tooltip, { left, top, width, height }]}
         >

@@ -11,8 +11,16 @@ export function earnedAchievements(achievements?: Achievement[], awards?: Achiev
       dates.set(award.achievement_id, date);
     }
   }
-  return (achievements ?? [])
-    .map((achievement) => ({ achievement, earnedAt: dates.get(achievement.id) }))
+  const definitions = new Map(achievements?.map((achievement) => [achievement.id, achievement]));
+  for (const award of awards ?? []) {
+    if (award.achievement && !definitions.has(award.achievement_id))
+      definitions.set(award.achievement_id, award.achievement);
+  }
+  return [...definitions.values()]
+    .map((achievement) => ({
+      achievement,
+      earnedAt: dates.get(achievement.id) ?? achievement.earned_at ?? undefined,
+    }))
     .sort((a, b) => {
       const dateA = a.earnedAt ? Date.parse(a.earnedAt) : 0;
       const dateB = b.earnedAt ? Date.parse(b.earnedAt) : 0;

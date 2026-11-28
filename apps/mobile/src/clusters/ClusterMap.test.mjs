@@ -8,11 +8,12 @@ const source = ts.transpileModule(
   readFileSync(new URL("./ClusterMap.tsx", import.meta.url), "utf8"),
   { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } },
 ).outputText;
-function render(os) {
+function render(os, screenshot = false) {
   const exports = {};
   const jsx = (type, props) => ({ type, props });
   runInNewContext(source, {
     exports,
+    process: { env: { EXPO_PUBLIC_42GO_SCREENSHOTS: screenshot ? "1" : undefined } },
     require(name) {
       if (name === "react/jsx-runtime") return { jsx, jsxs: jsx };
       if (name === "react")
@@ -39,7 +40,7 @@ function render(os) {
       if (name === "./maps")
         return {
           mapViewport: (box) => box,
-          mapInitialOffset: () => ({ x: 0, y: 0 }),
+          mapInitialOffset: (_viewport, _seats, _scale, margin) => ({ x: 0, y: 0, margin }),
           hideOccupiedPlaceholders: (xml) => xml,
         };
       return {};
@@ -71,4 +72,11 @@ test("Android retains its nested horizontal scroller", () => {
   assert.equal(scroll.props.contentContainerStyle, undefined);
   assert.equal(scroll.props.children.type, "ScrollView");
   assert.equal(scroll.props.children.props.horizontal, true);
+});
+
+test("the screenshot frames the first seats with smaller margins", () => {
+  assert.equal(render("ios").props.contentOffset.margin, undefined);
+  const { margin } = render("ios", true).props.contentOffset;
+  assert.equal(margin.x, 20);
+  assert.equal(margin.y, 14);
 });

@@ -1,10 +1,10 @@
 # 42go OTA infrastructure
 
-The `intra42Updates` Firebase HTTPS function serves Expo Updates v1 manifests
+The `go42Updates` Firebase HTTPS function serves Expo Updates v1 manifests
 by platform, channel, and runtime fingerprint. A lookup without a matching
 manifest returns HTTP 204. A dedicated Cloud Storage bucket in the Firebase
-project stores public release bundles and assets under the `intra42-assets/`
-managed folder and private active manifests under `intra42-active/`.
+project stores public release bundles and assets under the `42go-assets/`
+managed folder and private active manifests under `42go-active/`.
 
 Configure `OTA_FIREBASE_PROJECT`, `OTA_STORAGE_BUCKET` (without `gs://`),
 `OTA_UPDATE_URL` (the function's public HTTPS URL), `OTA_SERVICE_ACCOUNT`, and
@@ -22,7 +22,7 @@ set -a
 . ./apps/ota/.env
 set +a
 npm ci --prefix apps/ota
-firebase deploy --project "$OTA_FIREBASE_PROJECT" --only functions:intra42-ota:intra42Updates
+firebase deploy --project "$OTA_FIREBASE_PROJECT" --only functions:42go-ota:go42Updates
 ```
 
 `npm run update:ota` prepares iOS and Android updates before uploading them, uses

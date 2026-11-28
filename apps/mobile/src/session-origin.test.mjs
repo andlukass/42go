@@ -11,7 +11,7 @@ const helper = stripTypeScriptTypes(
 test("service URL preserves HTTPS proxy prefixes and rejects credentials or ambiguous URLs", () => {
   const api = {};
   runInNewContext(`${helper}\napi.origin = serviceOrigin;`, { api, URL, __DEV__: true });
-  assert.equal(api.origin("https://login.example/intra42/"), "https://login.example/intra42");
+  assert.equal(api.origin("https://login.example/42go/"), "https://login.example/42go");
   assert.equal(api.origin("https://login.example/"), "https://login.example");
   assert.equal(api.origin("http://localhost:3000/"), "http://localhost:3000");
   for (const invalid of [
@@ -36,9 +36,7 @@ test("login resources remain under a reverse proxy prefix", () => {
     ...page.matchAll(/url\('([^']+)'\)/g),
   ]) {
     assert.ok(
-      new URL(reference[1], "https://login.example/intra42/sign-in").pathname.startsWith(
-        "/intra42/",
-      ),
+      new URL(reference[1], "https://login.example/42go/sign-in").pathname.startsWith("/42go/"),
     );
   }
   assert.match(pageApi.script, /fetch\('sign-in\?/);

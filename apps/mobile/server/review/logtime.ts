@@ -2,10 +2,12 @@ import { randomInt } from "node:crypto";
 import { TZDate } from "@date-fns/tz";
 import type { Location } from "../../src/api.js";
 import { timeZone } from "./agenda.ts";
-import { db } from "./store.ts";
+import { db, reviewCollection } from "./store.ts";
 
 function logtimeFor(userId: number) {
-  return userId === 1 ? db.doc("review/logtime") : db.doc(`review/student-${userId}-logtime`);
+  return userId === 1
+    ? db.doc(`${reviewCollection}/logtime`)
+    : db.doc(`${reviewCollection}/student-${userId}-logtime`);
 }
 type Days = Record<string, Location[]>;
 

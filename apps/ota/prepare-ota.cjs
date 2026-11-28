@@ -39,7 +39,7 @@ console.log(run("expo", ["export", "--platform", platform, "--output-dir", expor
 const metadata = JSON.parse(readFileSync(join(exportDir, "metadata.json"), "utf8"));
 const { bundle, assets } = metadata.fileMetadata[platform];
 const id = randomUUID();
-const prefix = `intra42-assets/${platform}/${channel}/${runtimeVersion}/${id}`;
+const prefix = `42go-assets/${platform}/${channel}/${runtimeVersion}/${id}`;
 const contentTypes = {
   jpg: "image/jpeg",
   jpeg: "image/jpeg",
@@ -78,7 +78,7 @@ writeFileSync(
   JSON.stringify({
     bucket,
     prefix,
-    active: `intra42-active/${platform}/${channel}/${runtimeVersion}.json`,
+    active: `42go-active/${platform}/${channel}/${runtimeVersion}.json`,
   }),
 );
 console.log(`Prepared ${platform} ${channel} update for runtime ${runtimeVersion}`);

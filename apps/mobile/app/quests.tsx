@@ -43,18 +43,22 @@ export default function Quests() {
           </>
         }
         renderItem={({ item }) => {
-          const ended = item.end_at && Date.parse(item.end_at) <= Date.now();
+          const ended =
+            item.status === "expired" || (item.end_at && Date.parse(item.end_at) <= Date.now());
+          const complete = item.status === "validated" || !!item.validated_at;
           return (
             <Card title={item.quest.name}>
               {item.quest.description?.trim() ? (
                 <Text style={styles.text}>{item.quest.description}</Text>
               ) : null}
-              <Text style={item.validated_at ? s.complete : styles.muted}>
+              <Text style={complete ? s.complete : styles.muted}>
                 {item.validated_at
                   ? `Completed · ${new Date(item.validated_at).toLocaleDateString()}`
-                  : ended
-                    ? "Ended"
-                    : "In progress"}
+                  : complete
+                    ? "Completed"
+                    : ended
+                      ? "Ended"
+                      : "In progress"}
               </Text>
             </Card>
           );

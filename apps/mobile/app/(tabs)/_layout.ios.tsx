@@ -44,7 +44,12 @@ export default function IosTabs() {
           <NativeTabs.Trigger.Icon sf="map" />
           <NativeTabs.Trigger.Label>Clusters</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
-        <NativeTabs.Trigger name="search" role="search" disableAutomaticContentInsets>
+        <NativeTabs.Trigger
+          name="search"
+          role="search"
+          unstable_nativeProps={{ ios: { role: "search" } }}
+          disableAutomaticContentInsets
+        >
           <NativeTabs.Trigger.Icon sf="magnifyingglass" />
           <NativeTabs.Trigger.Label>Search</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>

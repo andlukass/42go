@@ -15,7 +15,8 @@ import {
   type Workstation,
 } from "./clusters/maps";
 import type { Event, EventAction } from "./events";
-import { type Coalition, type CoalitionBloc, coalitionsByCourse } from "./home/coalition";
+import type { Coalition } from "./home/coalition";
+import { logtimeByDay } from "./home/logtime-data";
 import { loadCachedImage } from "./imageCache";
 import { broker, demo, useSession } from "./session";
 
@@ -32,11 +33,14 @@ export type Achievement = {
   kind?: string;
   tier?: string;
   nbr_of_success?: number | null;
+  earned?: boolean;
+  earned_at?: string | null;
 };
 export type AchievementAward = {
   achievement_id: number;
   created_at: string;
   updated_at?: string | null;
+  achievement?: Achievement;
 };
 export type Profile = {
   id: number;
@@ -62,7 +66,7 @@ export type Profile = {
   }[];
   achievements?: Achievement[];
   projects_users?: {
-    id: number;
+    id?: number;
     status: string;
     marked?: boolean;
     final_mark?: number | null;
@@ -126,6 +130,7 @@ export type Evaluation = {
 };
 export type EvaluationPoint = {
   scale_team_id?: number | null;
+  context?: { text: string; login?: string }[];
   id: number;
   reason: string | null;
   sum: number;
@@ -136,9 +141,13 @@ type QuestEnrollment = {
   id: number;
   validated_at: string | null;
   end_at: string | null;
+  status?: string;
   quest: { name: string; description?: string | null };
 };
 export type CompletedEvaluation = Evaluation & {
+  project_name?: string;
+  project_slug?: string;
+  scheduled_label?: string;
   flag?: { name: string; positive: boolean } | null;
   corrector?: { id: number; login: string } | null;
   correcteds?: { id: number; login: string }[];
@@ -400,7 +409,7 @@ async function requestIntraJson<T>(
 }
 
 async function requestIntra(url: string, token: string, signal?: AbortSignal, body?: object) {
-  // These portal resources use independent upstream services, not the public API quota.
+  // Profile progress services apply independent request limits.
   const service = /\/api\/users\/[1-9]\d*\/(pace|attendance|alumnization)$/.exec(url)?.[1];
   for (let attempt = 0; ; attempt++) {
     await waitForRequestTurn(signal, service);
@@ -577,6 +586,7 @@ export function useAgenda(campusId?: number) {
 }
 
 const feedbackPageSize = 30;
+type PortalPage<T> = { entries: T[]; hasMore: boolean };
 
 export function useFeedbackLogs(userId?: number) {
   const { token } = useSession();
@@ -594,14 +604,16 @@ export function useFeedbackLogs(userId?: number) {
         "page[size]": String(feedbackPageSize),
         "page[number]": String(pageParam),
       });
-      return api<CompletedEvaluation[]>(
+      return api<CompletedEvaluation[] | PortalPage<CompletedEvaluation>>(
         token.accessToken,
         `/users/${userId}/scale_teams/as_corrector?${params}`,
         signal,
       );
     },
     getNextPageParam: (lastPage, _pages, lastPageNumber) =>
-      lastPage.length === feedbackPageSize ? lastPageNumber + 1 : undefined,
+      (Array.isArray(lastPage) ? lastPage.length === feedbackPageSize : lastPage.hasMore)
+        ? lastPageNumber + 1
+        : undefined,
   });
 }
 export function useLogtime(userId?: number) {
@@ -616,6 +628,15 @@ export function useLogtime(userId?: number) {
     retry: false,
     queryFn: async ({ signal }) => {
       if (!token || !userId) throw new Error("Sign in to 42 first.");
+      const now = Date.now();
+      if (!token.review && !demo) {
+        const totals = await api<Record<string, number>>(
+          token.accessToken,
+          `/users/${userId}/locations_stats`,
+          signal,
+        );
+        return { totals, now };
+      }
       const locations: Location[] = [];
       let page = 1;
       while (true) {
@@ -631,7 +652,7 @@ export function useLogtime(userId?: number) {
           signal,
         );
         locations.push(...batch);
-        if (batch.length < 100) return { locations, now: Date.now() };
+        if (batch.length < 100) return { totals: logtimeByDay(locations, now), now };
         page += 1;
       }
     },
@@ -642,9 +663,13 @@ async function readPages<T>(token: string, path: string, signal: AbortSignal) {
   const result: T[] = [];
   let page = 1;
   while (true) {
-    const batch = await api<T[]>(token, `${path}&page[size]=100&page[number]=${page}`, signal);
-    result.push(...batch);
-    if (batch.length < 100) return result;
+    const batch = await api<T[] | PortalPage<T>>(
+      token,
+      `${path}&page[size]=100&page[number]=${page}`,
+      signal,
+    );
+    result.push(...(Array.isArray(batch) ? batch : batch.entries));
+    if (!(Array.isArray(batch) ? batch.length === 100 : batch.hasMore)) return result;
     page += 1;
   }
 }
@@ -677,9 +702,11 @@ export function useAchievementAwards(userId?: number) {
   );
 }
 
-export function useAchievementCatalog(campusId?: number) {
+export function useAchievementCatalog(campusId?: number, userId?: number) {
   return useIntraList<Achievement>(
-    campusId ? `/campus/${campusId}/achievements?filter[visible]=true&sort=id` : undefined,
+    campusId
+      ? `/campus/${campusId}/achievements?sort=id${userId ? `&user_id=${userId}` : ""}`
+      : undefined,
   );
 }
 
@@ -782,20 +809,6 @@ export function useClusterMaps(campusId?: number) {
   return useQuery(clusterMapOptions(token?.accessToken, campusId));
 }
 
-export function useCampuses() {
-  const { token } = useSession();
-  return useQuery({
-    queryKey: ["42", "campuses"],
-    enabled: !!token,
-    staleTime: 30 * 60_000,
-    retry: false,
-    queryFn: ({ signal }) => {
-      if (!token) throw new Error("Sign in to browse campuses.");
-      return readPages<Campus>(token.accessToken, "/campus?sort=name", signal);
-    },
-  });
-}
-
 export function useClusterOccupancy(campusId?: number) {
   const { token } = useSession();
   return useQuery({
@@ -823,6 +836,22 @@ export const useProfile = (userId?: number | string) =>
         ? `/users/by-login/${encodeURIComponent(userId)}`
         : `/users/${userId}`,
   );
+
+export function useOngoingProjects(profile?: Profile, cursusId?: number) {
+  const { token } = useSession();
+  const fixture = !!token?.review || demo;
+  const ongoing = useIntraQuery<NonNullable<Profile["projects_users"]>>(
+    profile && !fixture
+      ? `/users/${profile.id}/projects/ongoing${cursusId ? `?cursus_id=${cursusId}` : ""}`
+      : undefined,
+  );
+  return {
+    data: fixture ? profile?.projects_users : ongoing.data,
+    isPending: !fixture && ongoing.isPending,
+    error: ongoing.error,
+    refetch: () => (!fixture && profile ? ongoing.refetch() : undefined),
+  };
+}
 
 export function useSelectTitle(userId?: number) {
   const { token } = useSession();
@@ -881,41 +910,40 @@ export function useSelectTitle(userId?: number) {
 
 export function useProfileCoalitions(user?: Profile) {
   const { token } = useSession();
-  const userId = user?.cursus_users?.length ? user.id : undefined;
-  const memberships = useIntraQuery<Coalition[]>(
-    userId ? `/users/${userId}/coalitions` : undefined,
-  );
-  const campuses = userId ? (user?.campus ?? []) : [];
-  const primary = user?.campus_users?.find((campus) => campus.is_primary)?.campus_id;
-  const campusIds = campuses
-    .map(({ id }) => id)
-    .sort((id, other) => Number(other === primary) - Number(id === primary));
-  const blocs = useQueries({
-    queries: campusIds.map((campusId) => ({
-      queryKey: ["42", "coalition-blocs", campusId],
-      enabled: !!token,
+  const courses = user?.cursus_users ?? [];
+  const memberships = useQueries({
+    queries: courses.map(({ cursus }) => ({
+      queryKey: ["42", "coalition", user?.id, cursus.slug],
+      enabled: !!(token && user && cursus.slug),
       staleTime: 30 * 60_000,
       retry: false,
-      queryFn: ({ signal }: { signal: AbortSignal }) => {
-        if (!token) throw new Error("Sign in to view coalitions.");
-        return readPages<CoalitionBloc>(
+      queryFn: async ({ signal }: { signal: AbortSignal }) => {
+        if (!token || !user || !cursus.slug) throw new Error("Choose a 42 cursus.");
+        const membership = await api<Coalition | Coalition[] | null>(
           token.accessToken,
-          `/blocs?filter[campus_id]=${campusId}`,
+          `/users/${user.id}/coalitions?cursus=${encodeURIComponent(cursus.slug)}`,
           signal,
         );
+        return Array.isArray(membership) ? (membership[0] ?? null) : membership;
       },
     })),
   });
   return {
-    byCourse: coalitionsByCourse(
-      memberships.data ?? [],
-      blocs.flatMap(
-        (query, index) => query.data?.filter((bloc) => bloc.campus_id === campusIds[index]) ?? [],
+    byCourse: new Map(
+      memberships.flatMap((query, index) =>
+        query.data ? [[courses[index].cursus.id, query.data] as const] : [],
       ),
     ),
     loading:
-      !!token && !!userId && (memberships.isPending || blocs.some((query) => query.isPending)),
-    refresh: userId ? memberships.refetch : undefined,
+      !!token && memberships.some((query, index) => courses[index].cursus.slug && query.isPending),
+    refresh: user
+      ? () =>
+          Promise.all(
+            memberships.map((query, index) =>
+              courses[index].cursus.slug ? query.refetch() : undefined,
+            ),
+          )
+      : undefined,
   };
 }
 

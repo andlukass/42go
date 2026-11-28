@@ -1,10 +1,9 @@
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import type { Location } from "../api";
 import { theme } from "../theme";
 import { SkeletonBlock } from "../ui";
 import { CalendarTooltip } from "./CalendarTooltip";
-import { dayKey, logtimeByDay } from "./logtime-data";
+import { dayKey } from "./logtime-data";
 
 const lastMonthIndex = 3;
 const columnCount = 7;
@@ -44,7 +43,7 @@ const activityShades = [
   { fromHours: 0, backgroundColor: "#edfafa", textColor: theme.ink },
 ];
 
-export function Logtime({ locations, now }: { locations: Location[]; now: number }) {
+export function Logtime({ totals, now }: { totals: Record<string, number>; now: number }) {
   const [monthIndex, setMonthIndex] = useState(lastMonthIndex);
   const [calendarLayout, setCalendarLayout] = useState<{
     width: number;
@@ -60,7 +59,6 @@ export function Logtime({ locations, now }: { locations: Location[]; now: number
     width: number;
     height: number;
   }>();
-  const totals = useMemo(() => logtimeByDay(locations, now), [locations, now]);
   const today = new Date(now);
   const months = Array.from(
     { length: lastMonthIndex + 1 },

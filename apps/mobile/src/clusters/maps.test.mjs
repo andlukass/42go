@@ -12,6 +12,19 @@ const { parseMap, mapViewport, mapInitialOffset } = await import(
   `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source)).toString("base64")}`
 );
 
+test("every mapped campus has a verified name and country in the picker catalog", () => {
+  const maps = JSON.parse(readFileSync(new URL("./official-maps.json", import.meta.url)));
+  const campuses = JSON.parse(readFileSync(new URL("./campuses.json", import.meta.url)));
+  assert.deepEqual(
+    new Set(Object.keys(campuses)),
+    new Set(maps.map(({ campus_id }) => String(campus_id))),
+  );
+  for (const { name, country } of Object.values(campuses)) {
+    assert.ok(name.trim());
+    assert.ok(country.trim());
+  }
+});
+
 test("ignores Amsterdam's commented seat examples without duplicating real hosts", () => {
   const map = parseMap(`<svg viewBox="0 0 1019 1212">
     <g id="hosts">

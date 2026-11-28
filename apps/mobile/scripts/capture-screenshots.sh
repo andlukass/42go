@@ -9,7 +9,7 @@ frame="$mobile_dir/scripts/assets/iphone-17-frame.png"
 port="${SCREENSHOT_METRO_PORT:-8093}"
 metro_url="http://127.0.0.1:$port"
 bundle_id="com.42go.intra"
-scheme="intra42"
+scheme="app42go"
 device_name="iPhone 17"
 
 if [[ "${1:-}" == "--help" ]]; then
@@ -49,8 +49,8 @@ if ! app_container="$(xcrun simctl get_app_container "$device_id" "$bundle_id" d
   exit 1
 fi
 
-capture_dir="$(mktemp -d "${TMPDIR:-/tmp}/intra42-screenshots.XXXXXX")"
-ready="$app_container/Documents/intra42-screenshot-ready"
+capture_dir="$(mktemp -d "${TMPDIR:-/tmp}/42go-screenshots.XXXXXX")"
+ready="$app_container/Documents/42go-screenshot-ready"
 metro_pid=""
 cleanup() {
   if [[ -n "$metro_pid" ]]; then kill "$metro_pid" 2>/dev/null || true; fi
@@ -64,12 +64,12 @@ trap 'exit 143' TERM
 
 (
   cd "$mobile_dir"
-  EXPO_PUBLIC_INTRA42_DEMO=1 EXPO_PUBLIC_INTRA42_SCREENSHOTS=1 EXPO_NO_TELEMETRY=1 CI=1 \
+  EXPO_PUBLIC_42GO_DEMO=0 EXPO_PUBLIC_42GO_SCREENSHOTS=1 EXPO_NO_TELEMETRY=1 CI=1 \
     exec node scripts/dev.mjs --port "$port" --localhost
 ) >"$capture_dir/metro.log" 2>&1 &
 metro_pid=$!
 
-echo "Waiting for the demo Metro server..."
+echo "Waiting for the screenshot Metro server..."
 for attempt in {1..60}; do
   if [[ "$(curl -fsS --max-time 1 "$metro_url/status" 2>/dev/null || true)" == "packager-status:running" ]]; then
     break
@@ -93,7 +93,13 @@ count=0
 wait_for_screen() {
   local receipt="$1"
   for attempt in {1..120}; do
-    if [[ -f "$ready" ]] && grep -Fxq "$receipt" "$ready"; then return; fi
+    if [[ -f "$ready" ]]; then
+      if grep -Fxq "$receipt" "$ready"; then return; fi
+      if grep -Fxq "signed-out" "$ready"; then
+        echo "Sign in to 42go on the iPhone 17 simulator, then rerun the script." >&2
+        return 1
+      fi
+    fi
     sleep 0.5
   done
   tail -30 "$capture_dir/metro.log" >&2
@@ -101,13 +107,18 @@ wait_for_screen() {
   exit 1
 }
 
-capture() {
-  local name="$1" route="$2" link raw
+open_screen() {
+  local route="$1" query="${2:-}" link
   count=$((count + 1))
   local receipt="$run-$count"
-  link="$scheme://$route?screenshot=$receipt"
+  link="$scheme://$route?screenshot=$receipt$query"
   xcrun simctl openurl "$device_id" "$link"
   wait_for_screen "$receipt:$route"
+}
+
+capture() {
+  local name="$1" route="$2" raw
+  open_screen "$route" "${3:-}"
   raw="$capture_dir/raw.png"
   xcrun simctl io "$device_id" screenshot "$raw"
   ffmpeg -loglevel error -y -i "$raw" -i "$frame" \
@@ -119,11 +130,13 @@ capture() {
 xcrun simctl openurl "$device_id" "$scheme://expo-development-client/?url=$encoded_metro_url"
 wait_for_screen ready
 
+capture login /screenshot-login
 capture home /
 capture projects /projects
 capture holy-graph /holy-graph
 capture project-list /project-list
-capture slots /slots
+capture slots /slots "&screenshotSlot=open"
+open_screen /slots "&screenshotSlot=close"
 capture clusters /clusters
 
 mkdir -p "$output_dir"

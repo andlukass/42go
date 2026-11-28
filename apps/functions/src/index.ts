@@ -10,25 +10,47 @@ import { sessionDatabase } from "../../../packages/portal-server/session-firesto
 
 @Module({})
 class ApiModule {}
-const clientId = defineSecret("INTRA42_CLIENT_ID");
-const clientSecret = defineSecret("INTRA42_CLIENT_SECRET");
+const sessionSecret = defineSecret("_42GO_SESSION_SECRET");
+const reviewSecrets = ["REVIEW_USERNAME", "REVIEW_PASSWORD", "REVIEW_PORTRAITS_BUCKET"].map(
+  (name) => defineSecret(name),
+);
 let server: Promise<ReturnType<typeof express>> | undefined;
 let queue = Promise.resolve();
 const operations = new WeakMap<Response, Promise<void>>();
 
 async function createApp() {
-  process.env.INTRA42_FUNCTIONS = "1";
+  process.env._42GO_FUNCTIONS = "1";
   const instance = express();
   const app = await NestFactory.create(ApiModule, new ExpressAdapter(instance), {
     bodyParser: false,
     logger: ["error", "warn"],
   });
   instance.use(async (req: Request, res: Response) => {
+    if (
+      (process.env.FUNCTIONS_EMULATOR === "true" ||
+        (process.env.REVIEW_USERNAME && process.env.REVIEW_PASSWORD)) &&
+      req.headers.authorization?.startsWith("Bearer portal_")
+    ) {
+      const reviewModule = "./review.js";
+      const review = await import(reviewModule);
+      if (await review.isReviewSession(req)) {
+        const raw = (req as Request & { rawBody?: Buffer }).rawBody;
+        if (raw)
+          Object.defineProperty(req, Symbol.asyncIterator, {
+            configurable: true,
+            value: async function* () {
+              yield raw;
+            },
+          });
+        await review.handleReview(req, res);
+        return;
+      }
+    }
     const operation = queue
       .catch(() => {})
       .then(async () => {
         const db = sessionDatabase();
-        const lock = db.doc("intra42_internal/runtime");
+        const lock = db.doc("42go_internal/runtime");
         const owner = randomUUID();
         const acquired = await db.runTransaction(async (tx) => {
           const current = await tx.get(lock);
@@ -52,6 +74,7 @@ async function createApp() {
           const raw = (req as Request & { rawBody?: Buffer }).rawBody;
           if (raw)
             Object.defineProperty(req, Symbol.asyncIterator, {
+              configurable: true,
               value: async function* () {
                 yield raw;
               },
@@ -86,7 +109,7 @@ export const api = onRequest(
     memory: "512MiB",
     concurrency: 1,
     maxInstances: 1,
-    secrets: [clientId, clientSecret],
+    secrets: [sessionSecret, ...reviewSecrets],
     invoker: "public",
   },
   async (req, res) => {

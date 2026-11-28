@@ -30,7 +30,7 @@ test("serves only the manifest for the requesting platform, channel, and runtime
   };
   const request = { method: "GET", get: (name) => headers[name] };
   await serveManifest(request, response, (key) => {
-    assert.equal(key, `intra42-active/ios/preview/${runtime}.json`);
+    assert.equal(key, `42go-active/ios/preview/${runtime}.json`);
     return "{}";
   });
   assert.equal(response.code, 200);
@@ -39,7 +39,7 @@ test("serves only the manifest for the requesting platform, channel, and runtime
 
   headers["expo-platform"] = "android";
   await serveManifest(request, response, (key) => {
-    assert.equal(key, `intra42-active/android/preview/${runtime}.json`);
+    assert.equal(key, `42go-active/android/preview/${runtime}.json`);
     return null;
   });
   assert.equal(response.code, 204);

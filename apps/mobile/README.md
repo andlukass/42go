@@ -1,6 +1,6 @@
 # 42go mobile
 
-The native app uses Expo Router and TanStack Query. On iOS it uses native system tabs. Android uses a standard React Navigation tab bar. Both show Home, Projects, Slots, Clusters, and Search. The signed-in user's photo appears in the Home profile card and as the Home tab icon. Until the tab photo is ready, or if it fails, Home shows an avatar icon. Logout is at the end of Home.
+The native app uses Expo Router and TanStack Query. On iOS it uses native system tabs. Search sets the native search role so iOS 26.1+ and iOS 27 display it separately from the other tabs. This requires the installed react-native-screens version and a rebuilt native app. Android uses a standard React Navigation tab bar. Both show Home, Projects, Slots, Clusters, and Search. The signed-in user's photo appears in the Home profile card and as the Home tab icon. Until the tab photo is ready, or if it fails, Home shows an avatar icon. Logout is at the end of Home.
 
 Search uses the same student and project endpoints as the official portal:
 `/searches/search.json` and `/searches/project.json`. Results update after 500 ms
@@ -10,7 +10,7 @@ open its native details. Searches support up to 100 characters. Clear the field
 to remove results; upstream failures show a retry action rather than an empty
 result. Requests use the saved portal session through `GET /api/search?query=…`.
 Profile links accept a validated login as well as a numeric ID; the backend
-resolves logins through `GET /v2/users/:login` using its public application grant.
+resolves logins through the Intra web profile service using the signed-in portal session.
 The iOS Search button uses the system search tab role.
 With an empty search field, **Recently searched** lists up to twenty profiles
 and projects opened from results, newest first. Reopening an entry moves it to
@@ -41,8 +41,8 @@ status, and completed result when present. Parent project labels are preserved,
 and result/recommendation colors follow the portal. These values come from
 `GET /api/me/project-list`; recommendations are not inferred from API data.
 Tapping a project in Projects, Project list, or the Holy Graph opens its native
-detail screen. The screen loads metadata and steps from `/v2/projects/:slug`
-and the current team from `/v2/projects_users/:id` for enrolled projects.
+detail screen. It reads metadata, steps, and the current registration from the
+Projects portal pages.
 Project attachments download and open the native file share sheet.
 
 Holy Graph opens a native map with one-finger dragging in any direction, two-finger pinch zoom anchored between the fingers, zoom/reset controls, and project search. Gesture Handler and Reanimated update the camera and transform a vector group inside the SVG on the UI thread, so zoom redraws crisp vectors and text instead of enlarging a bitmap. The SVG fits its fixed overview viewBox to the canvas on the native side, including the first draw. Canvas measurements are used for gesture coordinates. Project names stay visible at every zoom level. Each project state has its own fill, border, and text colors. React updates only when selection/progress changes or a gesture ends (for the zoom controls). Pinch zoom is limited to 1×–12×; after a pinch, lifting one finger does not move the camera through a residual pan, and dragging does not select projects. Selecting a project only highlights it; it does not recenter or change zoom. The details footer keeps a fixed height to avoid resizing the graph when selection changes. Only search results, zoom buttons, and Reset view explicitly move the camera. For signed-in profiles, the broker reads the official graph data for the selected course and campus. For 42cursus, it uses the profile's curriculum variant to place the core projects and clips incoming connections to the outer ring. C Piscine uses the positions supplied by 42. The bundled graph is used for demo mode.
@@ -55,26 +55,32 @@ npm run ios -- --device "iPhone 17"
 npm run android
 ```
 
-Use `npm run dev:all` to start Metro and the Nest API in the Firebase Functions,
-Firestore and Hosting emulators. The backend runs at `http://127.0.0.1:8787`;
-the app uses `EXPO_PUBLIC_INTRA42_OAUTH_URL` from `.env` when configured, falling
+iOS compiles Expo modules from source through
+`expo-build-properties.ios.usePrecompiledModules=false` so their C++ view
+definitions match the React Native build. Rebuild the native app after changing
+native dependencies, and restart Metro with `npm run dev:all -- --clear`.
+
+Use `npm run dev:all` to start Metro, the Vite download page at
+`http://127.0.0.1:5173` and the Nest API in the Firebase Functions, Firestore and
+Hosting emulators. The backend runs at `http://127.0.0.1:8787`;
+the app uses `EXPO_PUBLIC_42GO_OAUTH_URL` from `.env` when configured, falling
 back to that local address otherwise. For a physical phone, configure an HTTPS
 URL that forwards to the local backend, since loopback on the phone refers to
 the phone itself. Metro defaults to 8081. `npm run dev:functions` starts only the backend emulators.
 See [the backend README](../functions/README.md) for configuration and persistence.
 
-The terminal follows Delphi's service-log navigation: **0** shows both logs,
-**1** Metro, **2** Backend, and **q** the addresses. Combined logs are the default.
-Without an interactive terminal, both outputs stream with `[Metro]` and
-`[Backend]` prefixes. **Ctrl+C** stops both process groups, and a service failure
-stops its companion. Metro options can be forwarded with
-`npm run dev:all -- --port 8084`. Stop independently running Metro/backend commands
+In the terminal panel, **0** shows combined logs, **1** Metro, **2** Backend,
+**3** Web, and **q** the addresses. Combined logs are the default. Without an
+interactive terminal, each output streams with its service prefix.
+**Ctrl+C** stops the services, and a service failure stops the others.
+Metro options can be forwarded with
+`npm run dev:all -- --port 8084`. Stop independently running Metro, backend, or Vite commands
 before using `dev:all`; it does not take over unrelated processes. Expo's
 interactive keyboard shortcuts remain available through `dev:mobile`.
 
 Use `npm run dev:mobile` for an existing development build. With a local HTTP
-`EXPO_PUBLIC_INTRA42_OAUTH_URL`, it starts the sign-in/API service first, waits
-for `/health`, then starts Metro. It reuses an already healthy service; only a
+`EXPO_PUBLIC_42GO_OAUTH_URL`, it starts the Nest API through the Firebase
+emulators on port 8787, waits for `/health`, then starts Metro. It reuses an already healthy service; only a
 service started by this command is stopped when Metro exits. A backend startup
 failure prevents Metro from starting. Remote HTTPS services remain separately
 managed. Keep this command running while testing; `expo start` by itself does
@@ -83,23 +89,24 @@ not start the backend. Pass Metro options normally, such as
 
 When building or reinstalling with an already running development server, use
 `npm run ios -- --device "iPhone 17" --no-bundler` in another terminal.
-Set `EXPO_PUBLIC_INTRA42_DEMO=1` when starting Metro to test with simulated
+Set `EXPO_PUBLIC_42GO_DEMO=1` when starting Metro to test with simulated
 profile, events and slot data. Demo mode does not start the local backend.
 Demo slot changes stay in memory.
 
 ### Local iOS screenshots
 
-With the 42go development build installed on an iPhone 17 simulator and
-FFmpeg available, run `npm run screenshots:mobile` from the repository root.
-The script starts a separate Metro server in demo mode, then captures Home,
-Projects, Holy Graph, Project list, Slots, and Clusters. It waits for each
-route and its queries to settle before taking the screenshot. It saves framed
-PNGs to the ignored `output/mobile-screenshots/` directory. No sign-in or
-upload is involved. Use `SCREENSHOT_METRO_PORT` if port `8093` is occupied.
+Sign in to 42go on the iPhone 17 simulator, then run
+`npm run screenshots:mobile` from the repository root with FFmpeg installed.
+The script starts a separate Metro server and reuses the session saved by the
+installed development build. It captures Login, Home, Projects, Holy Graph,
+Project list, Slots, and Clusters. The Login capture displays the native
+sign-in screen without ending the session. The Slots preview is local to the
+capture and does not create or cancel any booking on the account.
 
-The script reopens 42go on the selected simulator in demo mode and stops
-its Metro server when it finishes. Reopen the app using your usual Metro server
-to return to your development session.
+Framed PNGs are saved to the ignored `output/mobile-screenshots/` directory.
+Use `SCREENSHOT_METRO_PORT` if port `8093` is occupied. The script stops its
+Metro server when it finishes. Reopen the app using your usual Metro server
+to continue using the same session.
 
 After adding a native dependency such as `expo-image` or `expo-blur`, rebuild and reinstall the
 development app with `npm run ios -- --device "iPhone 17" --no-bundler` when Metro
@@ -118,11 +125,9 @@ The HTTP login flow, refresh grants, and scoped calendar cookies live in
 `packages/portal-server`.
 
 1. Use Node.js 22.12+ for the sign-in service; Chrome is not required.
-2. Copy [.env.example](.env.example) to `.env` in this workspace. Keep
-   `INTRA42_CLIENT_ID` and `INTRA42_CLIENT_SECRET` on the server. They are used
-   for allow-listed API reads with a `public` application grant; account sign-in
-   itself uses the official portal form and does not open an OAuth consent page.
-3. Set `EXPO_PUBLIC_INTRA42_OAUTH_URL` to your HTTPS service URL (an optional path prefix is supported). This existing
+2. Copy [.env.example](.env.example) to `.env` in this workspace. Account sign-in
+   uses the portal form, and the backend reads data using that account’s web session.
+3. Set `EXPO_PUBLIC_42GO_OAUTH_URL` to your HTTPS service URL (an optional path prefix is supported). This existing
    variable name is retained for compatibility. Start `npm run login:mobile`
    from the repository root (`npm run oauth:mobile` remains an alias).
 4. Restart Metro and select **Sign in to 42 intra**. The system authentication
@@ -131,11 +136,11 @@ The HTTP login flow, refresh grants, and scoped calendar cookies live in
    installations already include `expo-web-browser` and `expo-crypto`, so this
    change needs no new native dependencies.
 
-For the iOS simulator, use `PORT=3000` and
-`EXPO_PUBLIC_INTRA42_OAUTH_URL=http://localhost:3000`. HTTP is accepted only for
+For the iOS simulator, use
+`EXPO_PUBLIC_42GO_OAUTH_URL=http://127.0.0.1:8787`. HTTP is accepted only for
 loopback hosts in a development build. Physical devices need a reachable HTTPS
 service. The broker binds to loopback; an HTTPS reverse proxy should forward
-`/session/*`, `/sign-in`, `/sign-in.js`, `/sign-in-assets/*`, `/api/*`, `/avatar`, `/profiles/*`,
+`/session/*`, `/sign-in`, `/sign-in.js`, `/sign-in-assets/*`, `/api/*`, `/avatar`,
 `/search-photo`, and `/achievement-icon` to it. The proxy must preserve the public HTTP Host.
 Do not add a browser Origin header to native requests.
 
@@ -175,7 +180,7 @@ header. The page disallows framing and external scripts, permits only the refere
 font stylesheet/font hosts in addition to its local assets, uses no-store responses,
 and suppresses referrers. The form uses POST even when JavaScript is unavailable.
 
-Successful sign-in returns to the fixed `intra42://oauth` callback with only the
+Successful sign-in returns to the fixed `app42go://oauth` callback with only the
 state and a random one-use code. `POST /session/exchange` requires the matching
 transaction, state, code, and private verifier before releasing the native session.
 The code expires after one minute. `POST /session/cancel` accepts the transaction
@@ -186,8 +191,10 @@ No password or session key is included in the callback URL.
 ### Native sessions and API access
 
 - `POST /session/exchange` returns the opaque session key after browser sign-in.
-  The former native `POST /session/login` remains available for compatibility. Upstream access tokens, refresh grants, and cookies stay on the server and
-  are stored in private Firestore documents in Functions (a private temporary file in the standalone broker). The mobile app saves only its opaque key and expiry in SecureStore.
+  The former native `POST /session/login` remains available through the Nest API
+  for compatibility. The backend verifies app tokens against an HMAC and stores
+  upstream tokens, grants and cookies encrypted in Firestore. The mobile app
+  saves its opaque key and expiry in SecureStore.
 - `POST /session/restore` checks the SecureStore key on app startup. The broker
   restores that key and its upstream credentials from the configured persistence after a restart.
   Editing/reloading the native app therefore preserves an unexpired session.
@@ -202,46 +209,20 @@ No password or session key is included in the callback URL.
   removed from the persisted store as well as memory.
 - Authenticated `GET /api/*` routes expose only the data resources needed by the
   mobile screens. `/api/me` resolves the user ID verified with the portal token.
-  The server reads `/v2/users/:id` and other allow-listed resources using its
-  public application grant. It preserves upstream denials, pagination totals,
-  and rate-limit headers. Other users' evaluations, quests and evaluation logs,
-  arbitrary URLs, unknown queries, and arbitrary writes are rejected.
+  Profile, course, and home achievement reads use Intrapy. Legacy profile and
+  project pages and Meta use the same account’s portal cookies. The server
+  uses fixed upstream hosts and routes and leaves access checks to the portal.
 - `GET /api/me/slots` reads available and blocked intervals using the signed-in
   portal cookies. `POST /api/slots` creates availability for that account using
   the portal CSRF token, with validation and a write lock.
   Cancellation reloads a wider calendar window before matching the exact slot,
   preserving the boundary quarters and all official IDs returned by 42.
-- Native endpoints reject browser Origin/Fetch Metadata headers and direct
-  non-loopback connections in the standalone broker. Functions accepts external native
-  connections and verifies session keys; its browser login retains Origin and CSRF checks. Responses use `Cache-Control: no-store`.
+- Native endpoints reject browser Origin/Fetch Metadata headers. The Nest API
+  verifies session tokens, and the browser login verifies Origin and CSRF.
+  Responses use `Cache-Control: no-store`.
 
-### Temporary session file
-
-The server saves native session keys, upstream access/refresh credentials, and
-scoped calendar cookies in a versioned `sessions.json` file under the OS temporary
-directory. Its private subdirectory is derived from the server user's ID and
-working directory, so restarting `npm run login:mobile` reopens the same file.
-The service prints the file path at startup without logging any token values.
-Files use permissions `0600`, and the containing directory uses `0700`.
-Passwords are never saved.
-
-Writes use a flushed temporary file and atomic rename. Login, refresh-token
-rotation, cookie updates, expiry, and logout checkpoint their state immediately;
-no graceful shutdown is required. Timers, request contexts, and in-flight browser
-authorization transactions are recreated or discarded rather than serialized.
-Expired entries are excluded during restore. Corrupt files stop startup with an
-error rather than silently discarding all saved sessions.
-
-`INTRA42_SESSION_FILE` can select another file in a private directory. Run only
-one server process per file. The provider is selected only in
-`packages/portal-server/session-store.ts`; an asynchronous `SessionPersistence`
-contract isolates the file implementation and supports a future Firebase adapter
-without changing authentication handlers. See the
-[storage architecture](../../packages/portal-server/README.md#replacing-session-persistence).
-This local store is not a multi-process database. If the OS
-clears temporary files or 42 expires/revokes the session, sign-in is required again.
-One fresh sign-in is needed for sessions that were already lost before this
-persistence change. Do not copy the file into the repository or share it.
+See [the backend README](../functions/README.md#sessions-and-concurrency) for
+session persistence, encryption, and local secret setup.
 
 Data screens show skeletons sized to approximate their loaded sections while
 the initial requests are pending. Home reveals
@@ -257,23 +238,14 @@ Toast default; modal toasts retain their explicit position. Slot creation and ca
 
 ### Profile photos and icons
 
-The service serves authenticated profile photos at `GET /avatar` or
-`GET /avatar?userId=:id`, public profile data at `/profiles/:id`, and official
-achievement badges at `/achievement-icon`. Native identities come from the
-server-side session. The broker checks image origins and sizes and uses its
-public application grant to download the official CDN assets. Tokens never
-appear in image URLs. Restart the service after updating these routes.
+The service serves profile photos at `GET /avatar?userId=:id` and achievement
+badges at `/achievement-icon`. The broker validates the CDN origin and image
+size and downloads assets using the signed-in portal cookies. Tokens never
+appear in image URLs.
 
-The older registered OAuth `/authorize`, `/callback`, `/exchange`, and `/refresh`
-endpoints remain available for compatibility when `INTRA42_REDIRECT_URI` is
-configured. The native sign-in UI no longer uses them.
-
-Last achievements shows up to three recent awards. See all achievements opens
-the profile's earned collection followed by visible achievements from
-`/v2/campus/:id/achievements` that the profile has yet to earn. The catalog uses
-the viewed profile's primary campus, falling back to its first campus when no
-primary enrollment is provided. Without a campus, only earned achievements are
-shown. Earned achievements are preserved even if they belong to another campus.
+Last achievements shows up to three recent awards from the web profile service.
+See all achievements opens the profile’s earned collection and the catalog
+from its Intra achievements page.
 Category filters apply to
 both sections. Evolutive achievements with the same name and category are grouped
 by their required `nbr_of_success`. Earned groups show the highest earned level;
@@ -288,7 +260,7 @@ mounted after its first opening so collapse can animate, and hidden content is
 excluded from touch handling and accessibility. System Reduce Motion disables
 these transitions.
 The header count still counts individual earned awards. Single achievements keep
-their original names. Award dates come from `/v2/achievements_users` and badges use the
+their original names. Award dates come from the Intra web profile service and badges use the
 icon paths from the API. Forward `/achievement-icon` to the sign-in service
 so authenticated clients can load the official CDN badges.
 Restart the sign-in service after updating it.
@@ -339,14 +311,14 @@ branch as their reference. Shared colors and spacing live in `src/theme.ts`.
 headings, teal actions, and compact spacing across the app.
 
 Home and `/profile/:id` share `src/home/ProfileScreen.tsx`. The profile route reads
-`GET /v2/users/:id`, with the authenticated broker described
-above, and uses that user's photo, projects, logtime, and achievements.
+the signed-in portal’s Intrapy services and uses that user’s photo, projects,
+logtime, and achievements.
 Pending evaluations, the campus agenda, and account actions remain exclusive to
 Home; other profiles do not request pending evaluations or agenda data.
 The Projects actions (**Evaluation logs**, **Feedback logs**, and **Quests**)
 appear on both profiles. Each destination preserves the viewed user's ID and
-loads that user's records, with separate query caches. Feedback logs use
-`/v2/users/:id/scale_teams/as_corrector`.
+loads that user’s records, with separate query caches. Feedback logs read the
+user’s paginated Projects portal history.
 The profile screen supports pull to refresh and the native back button.
 Profiles with a valid alumnization deadline show an **Alumnization** panel below
 the contact details, including other users. Identity, contact, alumnization,
@@ -354,7 +326,7 @@ and milestone progress share one continuous coalition-colored profile container;
 their inner panels retain their own borders and spacing. The app starts these
 queries in parallel with the other profile widgets as soon as the user's ID
 is known. Alumnization, pace, and attendance each have an independent request
-queue, separate from the public API's rate limit. The initial profile skeleton gives way to the identity and contact details as
+queue. The initial profile skeleton gives way to the identity and contact details as
 soon as the profile arrives. The avatar, alumnization, milestone progress,
 attendance, agenda, and logtime use their own placeholders as needed. The
 coalition palette updates when its data arrives. Background refreshes retain
@@ -417,8 +389,7 @@ uses the official `/titles_users/:title_user_id/selected` GET or
 `/titles_users/unselected` POST action, then reads the portal profile again to
 confirm the requested selection before reporting success. Arbitrary title assignment IDs and target
 users are excluded. Concurrent saves for one session are rejected. The server-side
-portal token is used for writes; the public application grant is used only for
-reads. Demo title changes remain in memory.
+portal token authorizes the change and the verification read. Demo title changes remain in memory.
 
 Email, campus, and data
 erasure date have their own icons. Tap a contact row to show its field description
@@ -438,13 +409,12 @@ refresh reloads both resources for the viewed user.
 The service proxies fixed read-only routes `/api/users/:id/pace` and
 `/api/users/:id/attendance` to `pace-system.42.fr` and `edtrax.42.fr` using the
 server-side portal token. These endpoints also support other users' profiles,
-subject to the official service's access checks; no dates are inferred from the
-public API profile. A missing official profile is treated as unavailable data.
+subject to the web service’s access checks. A missing profile is treated as unavailable data.
 Profiles open on 42cursus when the user has progressed in it. Otherwise they
 open on the first enrollment with a coalition, or the first enrollment if no
 coalition matches. Tap the course label to switch enrollment and its colors.
-Home and profile cards match `/v2/users/:id/coalitions` to the course and campus
-blocs from `/v2/blocs`. The official accent colors the avatar border and level
+Home and profile cards read the coalition associated with each course from its
+Intra profile page. The official accent colors the avatar border and level
 progress. The card, contact details, and loading skeleton use related shades.
 Courses without a matching coalition use a neutral palette.
 
@@ -470,13 +440,11 @@ official evaluation page. Cancellation and absence-report actions are not
 implemented in the native client.
 Feedback logs is available through the profile
 project actions and shows the paginated history of completed evaluations you
-performed. The history uses the official
-`/v2/users/:id/scale_teams/as_corrector` endpoint and displays the available marks,
+performed. The history uses the Intra Projects feedback page and displays the available marks,
 comments, and ratings. Entries use flat white rows with subtle separators, date
 and time, and turquoise percentage and rating badges beside the comments.
-Each entry links the evaluator and evaluated users to their profiles and resolves
-the project name from the team project ID through the shared query cache.
-The project name uses a skeleton while loading. Its row includes the evaluation
+Each entry links the evaluator and evaluated users to their profiles and displays
+the project name from the feedback record. Its row includes the evaluation
 result badge and a **show** link to the evaluated user's project page. The badge
 and **show** stay together on the right and wrap below the name when space is limited.
 Its title, **Feedbacks you made**, appears in the native
@@ -489,11 +457,9 @@ Agenda reads `/api/v1/users/me/events` from the official portal and shows the ne
 Ongoing projects links to Evaluation logs, Feedback logs, and Quests. Evaluation
 logs uses the native navigation title and a white timeline grouped by date.
 The chart shows the point balance with grid lines, date labels, and data markers.
-Changes from `/v2/users/:id/correction_point_historics` use signed badges and show
-the balance and timestamp. Evaluation details are loaded from `/v2/scale_teams/:id`
-with skeleton placeholders, profile links for participants, and the project name.
-Quests shows the quest
-enrollments and their completion status from `/v2/users/:id/quests_users`.
+The Intra evaluation log page supplies the point changes, balance, timestamp,
+and evaluation context. Quests uses the Intra quest page for enrollment details
+and completion status.
 
 
 Slots follows the responsive layout from `unofficial-login`. The shared `styles.card` surface, matching Pending evaluations,
@@ -524,28 +490,20 @@ while keeping the selected day.
 The Logtime month title and calendar follow your finger and snap into place
 together when released. Days with more recorded time get a darker teal shade.
 Swipe right for the previous month or left for the next. Logtime uses the
-paginated official locations API for sessions
-beginning in the four displayed months. It sums multiple sessions per day and splits sessions at
-local midnight. Ongoing sessions count up to the query's fetch time. Dates use
-the device time zone. Sessions beginning before the displayed window are outside
-the current query.
-
+web logtime service for the daily totals shown by the Intra profile.
 
 ## Clusters
 
-**Other campuses** at the bottom uses the paginated global `GET /v2/campus`
-catalog with the signed-in user's token. It is not restricted to campuses linked
-to the profile. Search or load more campuses, then expand one to fetch its maps
-on demand. This avoids requesting every campus's maps at once. Map queries share
-the same TanStack Query cache as the selector. Forbidden or failed catalogs show
-an inline message and retry action.
+**Change campus** uses the names and countries in `src/clusters/campuses.json` for
+campuses with verified maps. The catalog is keyed by campus ID and bundled with
+the app. Update it alongside `src/clusters/official-maps.json` when adding a campus.
+Search ignores accents and hyphens.
 Selecting a map changes the active campus, fetches that campus's occupancy, and
 scrolls to the top. The horizontal cluster selector also scrolls to center the
 selected tab, including maps chosen through the campus picker. Availability
 counts align with the campus card content. The initial campus comes from the user's profile. Selection
-is scoped to the signed-in user. Pull to refresh retries the global campus list
-and mounted map catalogs. A campus being listed does not guarantee permission
-to read its map catalog.
+is scoped to the signed-in user. Pull to refresh reloads mounted map catalogs
+and occupancy. The portal applies its own access checks to live occupancy.
 
 Map mounting waits for the selector's native scroll to settle, with a 350 ms
 fallback when no scroll event occurs. A skeleton fills the map area during this
@@ -559,10 +517,9 @@ changes.
 read from `https://meta.intra.42.fr/campus/:id/clusters` in an authenticated browser
 on November 25, 2026. All listed SVGs returned 200 and included parseable seat
 coordinates. Two maps without seat positions were excluded. Runtime reads use
-this metadata before the public API cluster catalog, which may be forbidden or
-empty even when the Meta portal has maps. No portal cookies or tokens are stored
+this metadata before requesting the campus’s maps directly from Meta. No portal cookies or tokens are stored
 in this file. Updating it requires verifying the URLs against the official page
-and checking the SVGs. Unknown campuses fall back to the API and explicitly report
+and checking the SVGs. Unknown campuses fall back to Meta and explicitly report
 missing metadata instead of claiming that the campus has no maps.
 
 The cluster and campus controls stay above the map while it scrolls. Use
@@ -571,8 +528,7 @@ The cluster and campus controls stay above the map while it scrolls. Use
 Clusters selects the primary campus from the signed-in profile, lists its maps,
 and trims leading SVG whitespace to an eight-unit margin before the first seats,
 keeping the same zoom and matching photo/tap coordinates. Row labels remain visible.
-It overlays active workstations from the paginated official campus locations
-API. Occupancy refreshes every minute. Pull down from the top of the map to refresh
+It overlays active workstations from the Meta portal’s cluster location feed. Occupancy refreshes every minute. Pull down from the top of the map to refresh
 the map catalog, occupancy, and failed occupant photos; the indicator stops when
 these requests finish. Pulling also retries native image rendering failures. Tap an
 occupied seat to open an anchored tooltip with its occupant and host. Tap the
@@ -608,8 +564,8 @@ are not counted as workstations. Run
 `node --test apps/mobile/src/clusters/maps.test.mjs` from the repository root for
 the Amsterdam parser regression checks.
 
-Occupancy comes from `GET /v2/campus/:id/locations?filter[active]=true` using the
-signed-in user's token. The app matches each active session's `host` to a seat ID
+Occupancy comes from Meta’s `GET /campus/:id/clusters.json` using the
+signed-in user’s portal cookies. The app matches each active session's `host` to a seat ID
 in the SVG, shows occupied and available totals for the selected map, and reveals
 the occupant's login when a seat is tapped. A live read on November 25, 2026
 confirmed that both Lisboa SVGs load and all 29 active hosts match their seats.
@@ -620,8 +576,8 @@ Android; its internal route remains `/slots`.
 
 For physical-device testing over Tailscale, Metro can advertise the private Mac
 hostname on port 8081. The sign-in/API service may be reverse-proxied under a
-private HTTPS path such as `/intra42`; configure the full base URL in
-`EXPO_PUBLIC_INTRA42_OAUTH_URL`. The login page uses relative asset and form URLs
+private HTTPS path such as `/42go`; configure the full base URL in
+`EXPO_PUBLIC_42GO_OAUTH_URL`. The login page uses relative asset and form URLs
 so the same routes also work through a path prefix. Keep the underlying service
 bound to loopback and retain existing Tailscale routes when adding this proxy.
 
@@ -762,12 +718,12 @@ map's BlurTargetView with the Android native blur method. iOS keeps its native
 ultra-thin material. Both preserve the native title and back button, with the
 map canvas extending beneath the header.
 
-The Holy Graph course selector offers 42 cursus and C Piscine, matching the
-portal. Selecting a course clears the search/selection and resets the view.
-42 cursus keeps the bundled layout; C Piscine loads its official campus layout
-and states through `/api/holy-graph?login=…&campus=…&cursus_id=9&layout=1`.
-Search and hit testing use only the selected course's nodes. Pending or failed
-course requests show loading/retry controls instead of the previous course.
+The Holy Graph shows the courses offered by the official selector for the
+profile, in the portal's order. The first request loads the official default
+course through `/api/holy-graph?login=…&campus=…&layout=1`. Switching courses
+requests that course's layout and states using `cursus_id`, clears the search
+and selection, and resets the view. Search and hit testing use the selected
+course's nodes. Pending or failed requests show loading and retry controls.
 
 ## Over-the-air updates
 
@@ -803,7 +759,7 @@ The publisher uses the working tree and active Google Cloud CLI account. It writ
 exports under the ignored `output/` directory. See the [OTA infrastructure guide](../ota/README.md)
 for deployment, publishing permissions, and recovery.
 
-## iOS review account with the Firestore Emulator
+## Local test account
 
 From the repository root, install the npm dependencies and make the Firebase CLI
 and a compatible JDK available on your PATH. Use a development build on the iOS
@@ -811,15 +767,15 @@ Simulator. If you only have a Release build, install a development build first
 with `npm run ios -- --device "iPhone 17" --no-bundler`.
 
 ```sh
-cp apps/mobile/.env.review.example apps/mobile/.env.review
-npm run review:ios
+npm run dev:all
 ```
 
 Open the 42go development client with the Metro URL
-`http://127.0.0.1:8094`. Tap **Sign in** and enter **test** / **123456**.
-The command starts a loopback-only review sign-in service on port 8791 and the
-Firestore Emulator on port 8089 in a separate `demo-` Firebase project. The app
-stores the review login separately from the normal 42 login.
+`http://127.0.0.1:8081`. Tap **Sign in** and enter **test** / **123456**.
+The same sign-in page also accepts 42 accounts. Test account data is stored in
+the Firestore Emulator started by `dev:all`. Configure the test credentials
+and portrait bucket in `apps/mobile/.env`, using `apps/mobile/.env.example`
+as the template.
 
 - **Home** shows a rolling seven-day agenda based on Lisbon time. Local sign-in
   generates missing days with randomly chosen events, times, and attendance.
@@ -833,26 +789,26 @@ stores the review login separately from the normal 42 login.
   projects, and a Holy Graph derived from the same projects and prerequisites.
 - **Search** finds fictional classmates by login or name. The feedback logs link
   to those same profiles and include completed evaluations for fictional projects.
-  The server seeds these fixtures and the project catalog on startup. Run
-  `npm run review:seed` while the emulator is running to refresh them.
+  The server seeds these fixtures and the project catalog at the first test login.
 
 Run the integration test while the review environment is running:
 
 ```sh
-node --env-file=apps/mobile/.env.review --test apps/mobile/server/review/review.integration.mjs
+node --env-file=apps/mobile/.env --test apps/mobile/server/review/review.integration.mjs
 ```
 
-Stop the command with Ctrl+C to export review data to the ignored
-`output/review-firestore/` directory. The next run imports that data. App
+Stop the command with Ctrl+C to export emulator data to the ignored
+`.firebase/emulator-data/` directory. The next run imports that data. App
 sessions last for up to 24 hours and survive service restarts when the emulator
 restores the exported data.
 
+Previous review data in `output/review-firestore/` is not imported automatically.
 This configuration is for local review rehearsals on the simulator. An Apple
 reviewer will need a build pointed at a reachable HTTPS review service. The
 emulator setup has no deployed backend.
 
 Review portraits use 96 px thumbnails in search and 640 px images when the
 full profile photo is opened. Set `REVIEW_PORTRAITS_BUCKET` in
-`apps/mobile/.env.review` to read the private copies under
+`apps/mobile/.env` to read the private copies under
 `review-portraits-v1/` with the local Google Cloud CLI account. The broker
 can serve the local copies when the bucket is unavailable.

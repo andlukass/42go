@@ -1,6 +1,30 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseProjectList as parse, parseProjectGraphStates } from "./projects.ts";
+import {
+  parseProjectList as parse,
+  parseProjectGraphCourses,
+  parseProjectGraphStates,
+} from "./projects.ts";
+
+test("graph courses preserve the official order, names, and selected default", () => {
+  const html = `<select id="graph_cursus">
+    <option value="21">42cursus</option>
+    <option value="66" selected>C-Piscine-Reloaded</option>
+    <option value="9">C Piscine</option>
+    <option value="">Select a course</option>
+  </select>`;
+  assert.deepEqual(parseProjectGraphCourses(html), {
+    courses: [
+      { id: 21, label: "42cursus" },
+      { id: 66, label: "C-Piscine-Reloaded" },
+      { id: 9, label: "C Piscine" },
+    ],
+    defaultId: 66,
+  });
+  assert.equal(parseProjectGraphCourses(html.replace(" selected", "")).defaultId, 21);
+  assert.deepEqual(parseProjectGraphCourses('<select id="graph_cursus"></select>').courses, []);
+  assert.throws(() => parseProjectGraphCourses("<form>Sign in</form>"), /course selector/);
+});
 
 test("graph states use the project ID rather than the graph node ID", () => {
   const states = ["done", "in_progress", "available", "unavailable", "not_recommended", "fail"];

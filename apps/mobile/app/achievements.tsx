@@ -36,10 +36,16 @@ export default function Achievements() {
   const awards = useAchievementAwards(user?.id);
   const campusId =
     user?.campus_users?.find((campus) => campus.is_primary)?.campus_id ?? user?.campus?.[0]?.id;
-  const catalog = useAchievementCatalog(campusId);
+  const catalog = useAchievementCatalog(campusId, user?.id);
   const [category, setCategory] = useState("");
   const [expandedGroups, setExpandedGroups] = useState(new Set<string>());
-  const earned = earnedAchievements(user?.achievements, awards.data);
+  const earned = earnedAchievements(
+    user?.achievements ??
+      catalog.data?.filter(
+        ({ id, earned }) => earned || awards.data?.some((award) => award.achievement_id === id),
+      ),
+    awards.data,
+  );
   const earnedIds = new Set(earned.map(({ achievement }) => achievement.id));
   const unearned = user
     ? (catalog.data ?? [])

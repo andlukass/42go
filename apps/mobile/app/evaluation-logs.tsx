@@ -205,7 +205,26 @@ export default function EvaluationLogs() {
                   {item.reason?.replaceAll("_", " ") || "Evaluation point change"}
                 </Text>
               </View>
-              {item.scale_team_id ? <EvaluationContext id={item.scale_team_id} /> : null}
+              {item.context?.length ? (
+                <Text style={s.context}>
+                  {item.context.map(({ text, login }, index) => {
+                    const content = index ? ` ${text}` : text;
+                    return login ? (
+                      <Link
+                        key={login}
+                        href={{ pathname: "/profile/[id]", params: { id: login } }}
+                        style={s.link}
+                      >
+                        {content}
+                      </Link>
+                    ) : (
+                      content
+                    );
+                  })}
+                </Text>
+              ) : item.scale_team_id ? (
+                <EvaluationContext id={item.scale_team_id} />
+              ) : null}
               <Text style={s.meta}>
                 {item.total} points · {formatDate(item.created_at)}
               </Text>

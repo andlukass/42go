@@ -1,8 +1,8 @@
 import { useRouter } from "expo-router";
 import { Alert, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
-import { type ProjectListItem, useIntraQuery, useProfile } from "../../src/api";
-import { review, useSession } from "../../src/session";
+import { type ProjectListItem, useIntraQuery, useOngoingProjects, useProfile } from "../../src/api";
+import { useSession } from "../../src/session";
 import { theme } from "../../src/theme";
 import { QueryMessage, Screen, SkeletonBlock, styles } from "../../src/ui";
 
@@ -69,11 +69,13 @@ function ProjectRow({
 export default function Projects() {
   const router = useRouter();
   const { token } = useSession();
+  const review = !!token?.review;
   const profile = useProfile();
   const reviewProjects = useIntraQuery<{ items: ProjectListItem[] }>(
     review ? "/me/project-list?recommended=true" : undefined,
   );
-  const teams = profile.data?.projects_users?.filter(
+  const registrations = useOngoingProjects(profile.data);
+  const teams = registrations.data?.filter(
     ({ status, marked }) => !marked && openStatuses.has(status),
   );
   function showProject(slug: string) {
@@ -93,7 +95,7 @@ export default function Projects() {
             <View style={s.teams}>
               {teams.map(({ id, project, status }) => (
                 <ProjectRow
-                  key={id}
+                  key={project.slug ?? id}
                   name={project.name}
                   status={openStatuses.get(status)}
                   onPress={() => {
@@ -106,8 +108,8 @@ export default function Projects() {
             </View>
           ) : (
             <QueryMessage
-              pending={profile.isPending}
-              error={profile.error}
+              pending={profile.isPending || (!!profile.data && registrations.isPending)}
+              error={profile.error ?? registrations.error}
               empty="No open teams."
               skeleton={
                 <View

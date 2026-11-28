@@ -5,7 +5,7 @@ import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 import { api } from "../api";
 import { CircularLoader } from "../CircularLoader";
-import { review, useSession } from "../session";
+import { useSession } from "../session";
 import { theme } from "../theme";
 import { Button, QueryMessage, styles } from "../ui";
 import type { OfficialProjectOverview } from "./overview";
@@ -246,7 +246,7 @@ export function ProjectOverviewContent({
             ))}
         </View>
       )}
-      {!review &&
+      {!token?.review &&
         (data.registrations.length > 0 || data.registrationsError || !!studentLists.length) && (
           <View style={styles.card}>
             <Text accessibilityRole="header" style={s.heading}>

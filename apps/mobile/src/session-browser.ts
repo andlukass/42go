@@ -32,11 +32,11 @@ export async function browserSignIn(broker: string | undefined) {
   const proof = { transaction, state, verifier };
   let completed = false;
   try {
-    const result = await WebBrowser.openAuthSessionAsync(broker + started.path, "intra42://oauth");
+    const result = await WebBrowser.openAuthSessionAsync(broker + started.path, "app42go://oauth");
     if (result.type !== "success") return null;
     const callback = new URL(result.url);
     if (
-      callback.protocol !== "intra42:" ||
+      callback.protocol !== "app42go:" ||
       callback.hostname !== "oauth" ||
       callback.pathname !== "" ||
       callback.port ||

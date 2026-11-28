@@ -2,11 +2,12 @@
   "functions": [
     {
       "source": "apps/ota",
-      "codebase": "intra42-ota"
+      "codebase": "42go-ota"
     },
     {
       "source": "apps/functions",
-      "codebase": "intra42-api",
+      "codebase": "42go-api",
+      "ignore": ["node_modules", ".git", ".secret.local", ".env.local"],
       "predeploy": ["npm run build --workspace @42go/functions"]
     }
   ],

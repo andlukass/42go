@@ -1,48 +1,89 @@
-import { createHash } from "node:crypto";
 import { getApps, initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
+import {
+  createSessionRecordProtection,
+  hashSessionToken,
+  nativeSessionToken,
+} from "./session-crypto.ts";
 import type { SessionPersistence, SessionSnapshot } from "./session-storage.ts";
+
+function recordIdentifier(record: unknown) {
+  const { key, id } = (record ?? {}) as { key?: unknown; id?: unknown };
+  const identifier = key ?? id;
+  if (typeof identifier !== "string" || !identifier)
+    throw new Error("Invalid session record identifier.");
+  return identifier;
+}
+
 export function sessionDatabase() {
   if (!getApps().length) initializeApp();
   return getFirestore();
 }
-export function createFirestoreSessionPersistence(): SessionPersistence {
-  const records = sessionDatabase().collection("intra42_sessions");
-  let previous = new Set<string>();
+export function createFirestoreSessionPersistence(db = sessionDatabase()): SessionPersistence {
+  const protection = createSessionRecordProtection();
+  const records = db.collection("42go_sessions");
+  let previous = new Map<string, string>();
   return {
     description: "Private Firestore sessions",
     async load() {
       const snapshot: SessionSnapshot = {};
       const docs = await records.get();
-      previous = new Set(docs.docs.map((doc) => doc.id));
+      const known = new Map<string, string>();
+      const migrations: { id: string; record: ReturnType<typeof protection.seal> }[] = [];
       for (const doc of docs.docs) {
-        const { collection, payload } = doc.data();
-        if (!["native", "refresh", "calendar", "transactions"].includes(collection)) continue;
-        const record = JSON.parse(payload);
-        const name = collection as keyof SessionSnapshot;
+        const data = doc.data();
+        const name: unknown = data.collection;
+        if (
+          name !== "native" &&
+          name !== "refresh" &&
+          name !== "calendar" &&
+          name !== "transactions"
+        )
+          continue;
+        let record: unknown;
+        if (data.version === undefined && typeof data.payload === "string") {
+          // Migrate the old document in place, preserving active sessions and pending exchanges.
+          record = JSON.parse(data.payload);
+          if (name === "native" && record && typeof record === "object" && "key" in record) {
+            const raw = record.key;
+            if (typeof raw === "string" && nativeSessionToken.test(raw))
+              record = { ...record, key: hashSessionToken(raw) };
+          }
+          migrations.push({ id: doc.id, record: protection.seal(name, doc.id, record) });
+        } else {
+          record = protection.open(name, doc.id, data);
+        }
+        known.set(protection.id(name, recordIdentifier(record)), doc.id);
         snapshot[name] ??= [];
         snapshot[name].push(record);
       }
+      if (migrations.length) {
+        const writer = db.bulkWriter();
+        const writes = migrations.map(({ id, record }) => writer.set(records.doc(id), record));
+        await Promise.all([writer.close(), ...writes]);
+      }
+      previous = known;
       return snapshot;
     },
     async save(snapshot) {
-      const next = new Set<string>();
-      const writer = sessionDatabase().bulkWriter();
-      const writes: Promise<unknown>[] = [];
+      const next = new Map<string, string>();
+      const updates: { id: string; record: ReturnType<typeof protection.seal> }[] = [];
       for (const [collection, entries] of Object.entries(snapshot)) {
         for (const entry of entries) {
-          const record = entry as { key?: string; id?: string };
-          const id = createHash("sha256")
-            .update(`${collection}:${record.key ?? record.id}`)
-            .digest("hex");
-          next.add(id);
-          writes.push(writer.set(records.doc(id), { collection, payload: JSON.stringify(entry) }));
+          const identifier = recordIdentifier(entry);
+          if (collection === "native" && !/^[a-f0-9]{64}$/.test(identifier))
+            throw new Error("Native session records must use a token hash.");
+          const index = protection.id(collection, identifier);
+          const id = previous.get(index) ?? index;
+          next.set(index, id);
+          updates.push({ id, record: protection.seal(collection, id, entry) });
         }
       }
-      for (const id of previous) if (!next.has(id)) writes.push(writer.delete(records.doc(id)));
-      const completed = Promise.all(writes);
-      await writer.close();
-      await completed;
+      const writer = db.bulkWriter();
+      const writes = updates.map(({ id, record }) => writer.set(records.doc(id), record));
+      for (const [index, id] of previous)
+        if (!next.has(index)) writes.push(writer.delete(records.doc(id)));
+      await Promise.all([writer.close(), ...writes]);
       previous = next;
     },
   };

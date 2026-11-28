@@ -1,0 +1,8 @@
+{
+  "hosting": {
+    "site": "get42go",
+    "public": "apps/web/dist",
+    "predeploy": ["npm run build:web"],
+    "ignore": ["firebase.web.json", "**/.*", "**/node_modules/**"]
+  }
+}

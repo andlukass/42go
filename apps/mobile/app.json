@@ -3,7 +3,7 @@
     "name": "42go",
     "slug": "42go",
     "icon": "./assets/app-icon.png",
-    "scheme": "intra42",
+    "scheme": "app42go",
     "plugins": [
       "expo-router",
       "expo-updates",
@@ -12,7 +12,8 @@
         "expo-build-properties",
         {
           "ios": {
-            "enableSceneSupport": true
+            "enableSceneSupport": true,
+            "usePrecompiledModules": false
           }
         }
       ]
@@ -21,7 +22,7 @@
       "bundleIdentifier": "com.42go.intra"
     },
     "android": {
-      "package": "dev.intra42.mobile"
+      "package": "dev.app42go.mobile"
     },
     "runtimeVersion": {
       "policy": "fingerprint"

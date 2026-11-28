@@ -1,10 +1,10 @@
 import { randomInt } from "node:crypto";
 import { TZDate } from "@date-fns/tz";
 import { type Event, eventAction } from "../../src/events.ts";
-import { db } from "./store.ts";
+import { db, reviewCollection } from "./store.ts";
 
 export const timeZone = "Europe/Lisbon";
-const agenda = db.doc("review/agenda");
+const agenda = db.doc(`${reviewCollection}/agenda`);
 const events = [
   ["Student Exam", "exam", "Cluster 2", "Practice problem solving in a timed session.", 3],
   [

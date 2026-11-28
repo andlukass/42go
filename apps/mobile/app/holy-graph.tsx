@@ -32,6 +32,7 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 import Svg, { Circle, Path } from "react-native-svg";
 import { scheduleOnRN } from "react-native-worklets";
 import { type Profile, useIntraQuery, useProfile } from "../src/api";
+import type { MarkedProject } from "../src/home/marks";
 import { ProfileSelector } from "../src/home/ProfileSelector";
 import { type GraphCamera, graphDrawingMatrix, moveGraphCamera } from "../src/projects/graphCamera";
 import {
@@ -49,6 +50,12 @@ import { QueryMessage, SkeletonBlock, stackScreenEdges, styles } from "../src/ui
 
 type Node = GraphNode;
 type CourseGraph = GraphData & { states: { id: number; state: string }[] };
+type GraphCourse = { id: number; label: string };
+type GraphResponse = { courses: GraphCourse[] } & (
+  | ({ cursusId: number } & CourseGraph)
+  | { cursusId: null }
+);
+const demoCourses = [{ id: 21, label: "42cursus" }];
 const emptyNodes: Node[] = [];
 const demoGraph: CourseGraph = {
   ...graph,
@@ -196,26 +203,40 @@ function GraphProjectCard({
 export default function HolyGraph() {
   const { token } = useSession();
   const profile = useProfile();
-  const [cursus, setCursus] = useState(21);
+  const [selection, setSelection] = useState<{ profile: string; id: number }>();
   const login = profile.data?.login;
   const campus =
     profile.data?.campus_users?.find((membership) => membership.is_primary)?.campus_id ??
     profile.data?.campus?.[0]?.id;
   const isDemo = token?.accessToken === "demo";
+  const profileKey = `${login}:${campus}`;
   const graphPath =
     login && campus && !isDemo
-      ? `/holy-graph?${new URLSearchParams({ login, campus: String(campus), cursus_id: String(cursus), layout: "1" })}`
+      ? `/holy-graph?${new URLSearchParams({ login, campus: String(campus), layout: "1" })}`
       : undefined;
-  const courseGraph = useIntraQuery<CourseGraph>(graphPath);
-  const activeGraph =
-    isDemo && cursus === 21 ? demoGraph : courseGraph.data?.nodes ? courseGraph.data : undefined;
+  const defaultGraph = useIntraQuery<GraphResponse>(graphPath);
+  const courses = isDemo ? demoCourses : (defaultGraph.data?.courses ?? []);
+  const defaultCursus = isDemo ? demoCourses[0].id : defaultGraph.data?.cursusId;
+  const cursus =
+    selection?.profile === profileKey && courses.some(({ id }) => id === selection.id)
+      ? selection.id
+      : defaultCursus;
+  const selectedPath =
+    graphPath && cursus && cursus !== defaultCursus
+      ? `${graphPath}&cursus_id=${cursus}`
+      : undefined;
+  const selectedGraph = useIntraQuery<GraphResponse>(selectedPath);
+  const courseGraph = selectedPath ? selectedGraph : defaultGraph;
+  const data = courseGraph.data;
+  const activeGraph = isDemo ? demoGraph : data?.cursusId != null ? data : undefined;
   return (
     <HolyGraphView
-      key={`${login}:${campus}:${cursus}:${activeGraph ? (activeGraph.variant ?? "loaded") : "pending"}`}
+      key={`${profileKey}:${cursus}:${activeGraph ? (activeGraph.variant ?? "loaded") : "pending"}`}
       profile={profile}
       signedIn={!!token}
       cursus={cursus}
-      setCursus={setCursus}
+      courses={courses}
+      setCursus={(id) => setSelection({ profile: profileKey, id })}
       activeGraph={activeGraph}
       graphPending={!!graphPath && courseGraph.isPending}
       retryGraph={courseGraph.error ? () => void courseGraph.refetch() : undefined}
@@ -227,6 +248,7 @@ function HolyGraphView({
   profile,
   signedIn,
   cursus,
+  courses,
   setCursus,
   activeGraph,
   graphPending,
@@ -234,7 +256,8 @@ function HolyGraphView({
 }: {
   profile: { data?: Profile; isPending: boolean; error: Error | null };
   signedIn: boolean;
-  cursus: number;
+  cursus?: number | null;
+  courses: GraphCourse[];
   setCursus: (cursus: number) => void;
   activeGraph?: CourseGraph;
   graphPending: boolean;
@@ -405,6 +428,14 @@ function HolyGraphView({
     ? profile.data?.projects_users?.find((entry) => entry.project.id === selected.id)
     : undefined;
 
+  const selectedState = selected && progress.get(selected.id);
+  const marks = useIntraQuery<MarkedProject[]>(
+    profile.data && cursus && (selectedState === "done" || selectedState === "fail")
+      ? `/users/${profile.data.id}/marks?cursus_id=${cursus}`
+      : undefined,
+  );
+  const graphMark = marks.data?.find(({ project_slug }) => project_slug === selected?.slug);
+
   if (!signedIn || !profile.data) {
     return (
       <SafeAreaView edges={stackScreenEdges} style={[styles.screen, s.message]}>
@@ -457,8 +488,8 @@ function HolyGraphView({
               <GraphProjectCard
                 key={selected.slug}
                 node={selected}
-                mark={selectedResult?.final_mark}
-                success={selectedResult?.["validated?"]}
+                mark={selectedResult?.final_mark ?? graphMark?.final_mark}
+                success={selectedResult?.["validated?"] ?? graphMark?.is_validated}
                 onClose={() => setSelected(undefined)}
                 onOpen={() =>
                   router.push({ pathname: "/project/[slug]", params: { slug: selected.slug } })
@@ -506,36 +537,39 @@ function HolyGraphView({
             ) : null}
 
             <View style={s.inputRow}>
-              <BlurView
-                tint="dark"
-                intensity={25}
-                blurTarget={blurTarget}
-                blurMethod="dimezisBlurView"
-                style={[s.glass, s.courseField]}
-              >
-                <ProfileSelector
-                  name="graph course"
-                  label={cursus === 21 ? "42 cursus" : "C Piscine"}
-                  selectedId={cursus}
-                  options={[
-                    { id: 21, label: "42 cursus" },
-                    { id: 9, label: "C Piscine" },
-                  ]}
-                  onOpen={() => {
-                    setSelected(undefined);
-                    Keyboard.dismiss();
-                  }}
-                  onChange={(id) => {
-                    setCursus(id);
-                    setSelected(undefined);
-                    setSearch("");
-                    Keyboard.dismiss();
-                  }}
-                  style={s.courseButton}
-                  textStyle={s.glassText}
-                  iconColor="#fff"
-                />
-              </BlurView>
+              {cursus != null ? (
+                <BlurView
+                  tint="dark"
+                  intensity={25}
+                  blurTarget={blurTarget}
+                  blurMethod="dimezisBlurView"
+                  style={[s.glass, s.courseField]}
+                >
+                  <ProfileSelector
+                    name="graph course"
+                    label={courses.find(({ id }) => id === cursus)?.label ?? ""}
+                    selectedId={cursus}
+                    options={courses}
+                    onOpen={() => {
+                      setSelected(undefined);
+                      Keyboard.dismiss();
+                    }}
+                    onChange={(id) => {
+                      setCursus(id);
+                      setSelected(undefined);
+                      setSearch("");
+                      Keyboard.dismiss();
+                    }}
+                    style={s.courseButton}
+                    textStyle={s.glassText}
+                    iconColor="#fff"
+                  />
+                </BlurView>
+              ) : graphPending ? (
+                <View style={[s.glass, s.courseField, s.coursePlaceholder]}>
+                  <SkeletonBlock width="70%" height={14} />
+                </View>
+              ) : null}
               <BlurView
                 tint="dark"
                 intensity={25}
@@ -584,6 +618,7 @@ const s = StyleSheet.create({
     minHeight: 44,
   },
   courseField: { width: "38%", maxWidth: 170 },
+  coursePlaceholder: { minHeight: 44, justifyContent: "center", paddingHorizontal: 12 },
   courseButton: { paddingHorizontal: 12, minHeight: 44, flex: 1 },
   glassText: { color: "#fff", fontSize: 15, fontWeight: "400" },
   searchField: {

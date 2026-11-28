@@ -1,20 +1,8 @@
 import { useRef, useState } from "react";
-import { Linking, Pressable, StatusBar, StyleSheet, Text, View } from "react-native";
+import { Image, Linking, Pressable, StatusBar, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import Svg, {
-  ClipPath,
-  Defs,
-  FeColorMatrix,
-  FeComposite,
-  Filter,
-  Image,
-  Path,
-  Polygon,
-  Rect,
-} from "react-native-svg";
+import Svg, { Path, Polygon } from "react-native-svg";
 import { useSession } from "./session";
-
-const appIcon = require("../assets/app-icon.png");
 
 export function SignIn() {
   const { signIn } = useSession();
@@ -39,28 +27,13 @@ export function SignIn() {
     <SafeAreaView style={styles.screen}>
       <StatusBar barStyle="light-content" />
       <View style={styles.main}>
-        <View style={styles.logo} accessibilityRole="image" accessibilityLabel="42go">
-          <Svg width="100%" height="100%" viewBox="150 450 1100 540" accessible={false}>
-            <Defs>
-              <Filter id="logoInk">
-                {/* Derive transparency from the bright lettering in the source artwork. */}
-                <FeColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  1 1 1 0 -1.5" />
-                <FeComposite in2="SourceAlpha" operator="in" />
-              </Filter>
-              <ClipPath id="goSuffix">
-                <Rect x={800} y={450} width={450} height={540} />
-              </ClipPath>
-            </Defs>
-            <Image href={appIcon} x={32} y={199} width={850} height={850} filter="url(#logoInk)" />
-            <Image
-              href={require("../assets/42go-reference.png")}
-              width={1422}
-              height={1378}
-              filter="url(#logoInk)"
-              clipPath="url(#goSuffix)"
-            />
-          </Svg>
-        </View>
+        <Image
+          source={require("../assets/sign-in-logo.png")}
+          style={styles.logo}
+          resizeMode="contain"
+          accessibilityRole="image"
+          accessibilityLabel="42go"
+        />
         <Pressable
           accessibilityRole="button"
           disabled={busy}

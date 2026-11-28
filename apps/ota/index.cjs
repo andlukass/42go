@@ -9,7 +9,7 @@ const serviceAccount = defineString("OTA_SERVICE_ACCOUNT");
 const region = defineString("OTA_FUNCTION_REGION");
 initializeApp();
 
-exports.intra42Updates = onRequest(
+exports.go42Updates = onRequest(
   {
     region,
     maxInstances: 5,

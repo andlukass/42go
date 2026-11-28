@@ -3,7 +3,7 @@ import { createSessionStore } from "./session-storage.ts";
 
 // Replace this provider to use Firebase; authentication depends only on the store contract.
 const persistence =
-  process.env.INTRA42_FUNCTIONS === "1"
+  process.env._42GO_FUNCTIONS === "1"
     ? (await import("./session-firestore.ts")).createFirestoreSessionPersistence()
     : createFileSessionPersistence();
 const store = await createSessionStore(persistence);

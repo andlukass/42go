@@ -2,14 +2,19 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Stack } from "expo-router";
 import { Platform } from "react-native";
 import { ScreenshotReady } from "../src/ScreenshotReady";
-import { demo, SessionProvider } from "../src/session";
+import { SessionProvider } from "../src/session";
 
 const client = new QueryClient();
+const screenshots =
+  __DEV__ && Platform.OS === "ios" && process.env.EXPO_PUBLIC_42GO_SCREENSHOTS === "1";
 export default function Root() {
   return (
     <QueryClientProvider client={client}>
       <SessionProvider>
         <Stack screenOptions={{ headerShown: false }}>
+          <Stack.Protected guard={screenshots}>
+            <Stack.Screen name="screenshot-login" />
+          </Stack.Protected>
           <Stack.Screen
             name="feedbacks"
             options={{
@@ -88,9 +93,7 @@ export default function Root() {
             options={{ headerShown: true, title: "", headerBackButtonDisplayMode: "minimal" }}
           />
         </Stack>
-        {demo && Platform.OS === "ios" && process.env.EXPO_PUBLIC_INTRA42_SCREENSHOTS === "1" && (
-          <ScreenshotReady />
-        )}
+        {screenshots && <ScreenshotReady />}
       </SessionProvider>
     </QueryClientProvider>
   );

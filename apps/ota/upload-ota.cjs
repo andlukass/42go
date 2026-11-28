@@ -15,8 +15,8 @@ async function publishOta(root) {
       const expected = `${platform}/${channel}/${manifest.runtimeVersion}`;
       if (
         !["preview", "production"].includes(channel) ||
-        release.prefix !== `intra42-assets/${expected}/${manifest.id}` ||
-        release.active !== `intra42-active/${expected}.json`
+        release.prefix !== `42go-assets/${expected}/${manifest.id}` ||
+        release.active !== `42go-active/${expected}.json`
       )
         throw new Error(`Invalid ${platform} release paths.`);
       return { platform, dir, manifest, release };

@@ -54,10 +54,8 @@ the result-tap UI test automatically. Android visual verification remains open.
 
 ## Achievement campus catalog — November 26, 2026
 
-Unearned achievements now use `/v2/campus/:id/achievements`, selected from the
-viewed profile's primary campus (or first campus if no primary enrollment is
-provided). Earned achievements are preserved independently. Profiles without
-a campus do not fall back to the global catalog.
+The current backend reads unearned achievements from the viewed student’s
+achievements page in the Intra web portal.
 
 The live Lisboa catalog contained 168 visible records versus 1,237 globally,
 with no 42FC or 42Founders entries. The legacy official HTML contained 166
@@ -164,7 +162,7 @@ fields, Remember me checkbox, and official helper links. Background/logo assets
 are local; the font uses the reference Adobe Fonts stylesheet. Remember me is
 forwarded to the official form. Close the authentication browser to cancel.
 
-The browser returns to `intra42://oauth` with a one-use code. State and a private
+The browser returns to `app42go://oauth` with a one-use code. State and a private
 verifier bind the exchange to the initiating app. Codes expire after one minute;
 transactions expire after ten minutes. Cancellation and expiry release unclaimed
 sessions, including a sign-in that finishes after the user cancels.
@@ -197,16 +195,13 @@ the missing work was connecting it to the mobile session and data clients.
   SecureStore; portal access/refresh tokens and cookies remain server-side.
 - Restore, proactive renewal, foreground renewal, logout, expiry, and temporary
   refresh failures are handled. A service restart requires signing in again.
-- The native API client uses allow-listed authenticated broker routes. Account
-  identity comes from the portal, while `/v2` and CDN reads use the existing
-  public application grant. This preserves the native data models without
-  treating the portal token as a registered OAuth API token.
+- The native API client uses allow-listed authenticated broker routes. The current
+  backend uses the signed-in Intra web session for identity, data, and CDN reads.
 - Native slots use the same cookie and CSRF flow as the web calendar.
-- The registered OAuth endpoints remain available for compatibility; the native
-  UI no longer launches them. No mobile screens were removed.
+
 
 Start the service with `npm run login:mobile` and restart Metro. The existing
-`EXPO_PUBLIC_INTRA42_OAUTH_URL` variable now points to the sign-in/data service.
+`EXPO_PUBLIC_42GO_OAUTH_URL` variable now points to the sign-in/data service.
 See [the native setup guide](../apps/mobile/README.md#sign-in-through-your-own-server)
 for configuration, endpoints, session lifetime, and the test command.
 
@@ -225,7 +220,7 @@ every migrated screen still need live verification. The simulator audit below pr
 | Item | Value |
 | --- | --- |
 | Branch | `unoficial-login-again` |
-| Base commit | `2a730db` (`Expand Intra42 mobile features`) |
+| Base commit | `2a730db` |
 | Source branch | `main` |
 | Remote state at branch creation | `origin/main` at `2a730db` |
 | Working tree after branch creation | Clean |
@@ -238,20 +233,19 @@ No mobile files were changed while creating or auditing this branch.
 | Area | Location | Responsibility |
 | --- | --- | --- |
 | Mobile application | `apps/mobile/app` and `apps/mobile/src` | Expo Router screens, TanStack Query data, native navigation, UI, and device caches |
-| Mobile API client | `apps/mobile/src/api.ts` | Central access to the official 42 API and broker-backed public profile fallbacks |
+| Mobile API client | `apps/mobile/src/api.ts` | Central access to the Intra web resources through the signed-in backend |
 | Mobile session | `apps/mobile/src/session.tsx` | OAuth transaction, SecureStore persistence, refresh, and logout |
-| Mobile OAuth broker | `apps/mobile/server/oauth.mjs` | Registered 42 OAuth flow, token exchange, authenticated image delivery, and restricted public profile routes |
-| Mobile broker tests | `apps/mobile/server/oauth.test.mjs` | OAuth transaction, callback, session verification, proxy allow-list, images, and upstream error handling |
+| Mobile OAuth broker | `apps/mobile/server/oauth.mjs` | Firebase backend entry point and authenticated portal image delivery |
+| Mobile broker tests | `apps/mobile/server/oauth.test.mjs` | Session verification, image allow-list, and upstream error handling |
 | Web experiment | `apps/web` | Existing browser-oriented portal experiment and its separate login server |
 
-The mobile application currently uses the registered OAuth broker. The web
-experiment remains isolated in `apps/web`. No connection from the mobile app to
-the web experiment's login flow was added during this audit.
+The mobile application signs in through Firebase Functions and the Intra web
+portal. The site in `apps/web` is independent of the mobile sign-in flow.
 
 ## Simulator validation
 
 The signed-in application was validated on November 26, 2026 using an iOS
-simulator. Routes were opened directly through the `intra42` URL scheme and left
+simulator. Routes were opened directly through the `app42go` URL scheme and left
 to settle before capture.
 
 | Screen | Route or target | Result |
@@ -277,7 +271,7 @@ actual `42cursus-libft` slug loaded the expected project.
 The audit produced PNG captures under the temporary directory below.
 
 ```text
-/private/tmp/intra42-route-audit.opSmnC
+/private/tmp/42go-route-audit.opSmnC
 ```
 
 The capture set contains the following files.
@@ -325,7 +319,7 @@ The Node test run completed all eight tests successfully.
 
 The OAuth broker was also checked with a synthetic transaction. It redirected
 to the registered official 42 authorization endpoint, preserved the callback,
-returned cancellation to the `intra42://oauth` deep link, and invalidated the
+returned cancellation to the `app42go://oauth` deep link, and invalidated the
 used transaction. The existing signed-in simulator session was used for screen
 validation, so a fresh end-to-end account login was not performed during this
 audit.

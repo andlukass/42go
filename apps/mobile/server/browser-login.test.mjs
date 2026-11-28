@@ -147,7 +147,7 @@ function fixture() {
         ...options,
         headers: {
           origin: "https://login.example",
-          "x-intra42-csrf": transaction.csrf,
+          "x-42go-csrf": transaction.csrf,
           ...options.headers,
         },
       });
@@ -170,7 +170,7 @@ function fixture() {
 test("browser sign-in returns a one-use code and requires the app's verifier to release the session", async () => {
   const server = fixture();
   const transaction = await server.complete();
-  assert.equal(transaction.callback.protocol, "intra42:");
+  assert.equal(transaction.callback.protocol, "app42go:");
   assert.equal(transaction.callback.hostname, "oauth");
   assert.equal(transaction.callback.searchParams.get("state"), state);
   assert.ok(!transaction.callback.href.includes("portal_"));
@@ -199,7 +199,7 @@ test("protects the browser form with Origin, CSRF, no-store, no-referrer, and a 
   assert.match(transaction.page.headers["Content-Security-Policy"], /frame-ancestors 'none'/);
   for (const headers of [
     { origin: "https://evil.example" },
-    { "x-intra42-csrf": "wrong" },
+    { "x-42go-csrf": "wrong" },
     { origin: "null" },
     { origin: "http://login.example" },
     { origin: "" },

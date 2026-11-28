@@ -8,7 +8,7 @@ import ts from "typescript";
 const apiSource = stripTypeScriptTypes(readFileSync(new URL("./api.ts", import.meta.url), "utf8"))
   .replace(/^import [\s\S]*?;\n/gm, "")
   .replaceAll("export ", "");
-test("portal profile services start together even when the public API queue is busy", async () => {
+test("portal profile services start together even when the other resource queue is busy", async () => {
   const client = {};
   const calls = [];
   runInNewContext(`${apiSource}\nclient.api=api;nextRequestAt=Date.now()+60000;`, {
@@ -31,7 +31,7 @@ test("portal profile services start together even when the public API queue is b
   );
   assert.equal(calls.length, 3);
 });
-test("a portal service's Retry-After does not pause the public API", async () => {
+test("a portal service's Retry-After does not pause unrelated requests", async () => {
   const client = {};
   let clock = Date.now();
   class Clock extends Date {
@@ -101,6 +101,7 @@ function renderProfile(pending, { ownHome = false, mutation, notify = () => {} }
           useAchievementAwards: () => result,
           useAgenda: () => result,
           useLogtime: () => result,
+          useOngoingProjects: () => result,
           useSelectTitle: () => mutation ?? result,
           useProfileCoalitions: () => ({ loading: false, byCourse: new Map() }),
           useIntraQuery: (path) => {
@@ -120,7 +121,7 @@ function includesType(tree, type) {
         typeof tree === "object" &&
         (tree.type === type || includesType(tree.props?.children, type));
 }
-test("all profile services start before the content gate and the card waits for the slowest", () => {
+test("the profile card renders while its sections are still loading", () => {
   for (const pending of [
     ["alumnization"],
     ["pace"],
@@ -130,8 +131,8 @@ test("all profile services start before the content gate and the card waits for 
     const { tree, queries } = renderProfile(pending);
     for (const resource of ["alumnization", "pace", "attendance"])
       assert.ok(queries.includes(`/users/42/${resource}`));
-    assert.equal(includesType(tree, "ProfileCard"), false);
-    assert.equal(includesType(tree, "ProfileCardSkeleton"), true);
+    assert.equal(includesType(tree, "ProfileCard"), true);
+    assert.equal(includesType(tree, "ProfileCardSkeleton"), false);
   }
   const { tree } = renderProfile([]);
   assert.equal(includesType(tree, "ProfileCard"), true);

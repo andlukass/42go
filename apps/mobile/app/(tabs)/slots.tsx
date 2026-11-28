@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import {
   type LayoutChangeEvent,
@@ -53,8 +54,19 @@ const durationOptions = Array.from({ length: 31 }, (_, index) => {
   return { id: minutes, label: durationLabel(minutes) };
 });
 
+function slotsForScreenshot(day: Date, action: string | undefined): Slot[] | undefined {
+  if (!__DEV__ || process.env.EXPO_PUBLIC_42GO_SCREENSHOTS !== "1") return;
+  if (action !== "open") return;
+  const start = calendarDate(day);
+  start.setHours(18, 30, 0, 0);
+  const end = calendarDate(day);
+  end.setHours(21, 0, 0, 0);
+  return [{ id: -1, begin_at: utcISOString(start), end_at: utcISOString(end) }];
+}
+
 export default function Slots() {
   const { token, loading } = useSession();
+  const { screenshotSlot } = useLocalSearchParams<{ screenshotSlot?: string }>();
   const profile = useProfile();
   const id = profile.data?.id;
   const primaryCampus = profile.data?.campus_users?.find((campus) => campus.is_primary)?.campus_id;
@@ -75,6 +87,8 @@ export default function Slots() {
   const [refreshing, setRefreshing] = useState(false);
   const { bottom } = useSafeAreaInsets();
   const [timelineHeight, setTimelineHeight] = useState(0);
+  const screenshotSlots = slotsForScreenshot(day, screenshotSlot);
+
   function measureTimeline({ nativeEvent }: LayoutChangeEvent) {
     setTimelineHeight(
       Math.min(slotTimelineHeight, Math.max(0, Math.floor(nativeEvent.layout.height) - 2)),
@@ -410,10 +424,10 @@ export default function Slots() {
                   (slots.data ? (
                     <DaySchedulePager
                       day={day}
-                      slots={slots.data}
+                      slots={screenshotSlots ?? slots.data}
                       onSelect={open}
                       onDragSelect={saveDraggedSlot}
-                      onCancel={cancelSlot}
+                      onCancel={screenshotSlots ? () => {} : cancelSlot}
                       saving={mutation.isPending || cancellation.isPending}
                       height={timelineHeight}
                       refreshControl={

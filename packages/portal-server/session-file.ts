@@ -18,10 +18,10 @@ import type { SessionPersistence, SessionSnapshot } from "./session-storage.ts";
 
 // shortcut: one local server process owns this file; replace with Firebase before running replicas.
 const defaultSessionFile =
-  process.env.INTRA42_SESSION_FILE ??
+  process.env._42GO_SESSION_FILE ??
   join(
     tmpdir(),
-    `intra42-sessions-${process.getuid?.() ?? "local"}-${createHash("sha256").update(process.cwd()).digest("hex").slice(0, 16)}`,
+    `42go-sessions-${process.getuid?.() ?? "local"}-${createHash("sha256").update(process.cwd()).digest("hex").slice(0, 16)}`,
     "sessions.json",
   );
 export function createFileSessionPersistence(sessionFile = defaultSessionFile): SessionPersistence {

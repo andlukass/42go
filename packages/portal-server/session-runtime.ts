@@ -11,6 +11,6 @@ export async function reloadSessionMaps() {
 export function setTimeout(callback: () => void, milliseconds: number) {
   const timer = nodeTimeout(callback, milliseconds);
   // Functions expire records on reads; background timers cannot safely update persisted state.
-  if (process.env.INTRA42_FUNCTIONS === "1") clearTimeout(timer);
+  if (process.env._42GO_FUNCTIONS === "1") clearTimeout(timer);
   return timer;
 }

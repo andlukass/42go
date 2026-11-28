@@ -1,5 +1,5 @@
 {
-  "name": "intra42-ota",
+  "name": "42go-ota",
   "private": true,
   "main": "index.cjs",
   "engines": {

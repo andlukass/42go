@@ -10,6 +10,7 @@ const options = {
   outfile: "dist/index.js",
   external: [
     "@nestjs/*",
+    "@google-cloud/firestore",
     "express",
     "firebase-admin/*",
     "firebase-functions/*",
@@ -23,10 +24,20 @@ const options = {
   },
   tsconfig: "tsconfig.json",
 };
+const reviewOptions = {
+  ...options,
+  entryPoints: ["../mobile/server/review/server.ts"],
+  outfile: "dist/review.js",
+};
 if (process.argv.includes("--watch")) {
   const builder = await context(options);
   await builder.watch();
-} else await build(options);
+  const reviewBuilder = await context(reviewOptions);
+  await reviewBuilder.watch();
+} else {
+  await Promise.all([build(options), build(reviewOptions)]);
+}
 
 await mkdir("dist/assets", { recursive: true });
 await cp("../mobile/server/assets", "dist/assets", { recursive: true });
+await cp("../mobile/server/review/portraits", "dist/portraits", { recursive: true });

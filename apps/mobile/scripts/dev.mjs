@@ -1,34 +1,37 @@
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 import { createDevTerminal } from "./dev-terminal.mjs";
 
 const require = createRequire(import.meta.url);
 const all = process.argv.includes("--all");
-const review = process.env.EXPO_PUBLIC_INTRA42_REVIEW === "1";
-const serviceName = review ? "intra42-review" : "intra42-sign-in";
 const metroArgs = process.argv.slice(2).filter((arg) => arg !== "--all");
 const portIndex = metroArgs.indexOf("--port");
 const metroPort = portIndex >= 0 ? metroArgs[portIndex + 1] : "8081";
+const webPort = "5173";
 const detached = all && process.platform !== "win32";
 const children = [];
 let stopping = false;
 
-const backendOrigin = `http://127.0.0.1:${all && !review ? "8787" : process.env.PORT || "8787"}`;
-if (all) process.env.EXPO_PUBLIC_INTRA42_OAUTH_URL ||= backendOrigin;
+const backendOrigin = "http://127.0.0.1:8787";
+if (all) process.env.EXPO_PUBLIC_42GO_OAUTH_URL ||= backendOrigin;
 const terminal = all
   ? createDevTerminal(
       `42go local development
   1  Metro     http://localhost:${metroPort}
   2  Backend   ${backendOrigin}
-     App API   ${process.env.EXPO_PUBLIC_INTRA42_OAUTH_URL || backendOrigin}`,
-      ["Metro", "Backend"],
+  3  Web       http://127.0.0.1:${webPort}
+     App API   ${process.env.EXPO_PUBLIC_42GO_OAUTH_URL || backendOrigin}`,
+      ["Metro", "Backend", "Web"],
       () => stop("SIGINT"),
     )
   : undefined;
 
-function launch(args, env = process.env, name) {
+function launch(args, env = process.env, name, cwd) {
   const child = spawn(process.execPath, args, {
+    cwd,
     stdio: all ? ["ignore", "pipe", "pipe"] : "inherit",
     env,
     detached,
@@ -44,10 +47,19 @@ function launch(args, env = process.env, name) {
   return child;
 }
 
+function watchAppExit(child) {
+  child.once("exit", (code) => {
+    if (stopping) return;
+    process.exitCode = code || 0;
+    stop();
+    if (code && terminal) console.error(terminal.recent(child.devService));
+  });
+}
+
 async function healthy(origin) {
   try {
     const response = await fetch(`${origin}/health`, { signal: AbortSignal.timeout(1000) });
-    return response.ok && (await response.json()).service === serviceName;
+    return response.ok && (await response.json()).service === "42go-sign-in";
   } catch {
     return false;
   }
@@ -70,8 +82,8 @@ process.once("SIGINT", () => stop("SIGINT"));
 process.once("SIGTERM", () => stop());
 
 async function run() {
-  const configured = process.env.EXPO_PUBLIC_INTRA42_OAUTH_URL;
-  if (all || (configured && process.env.EXPO_PUBLIC_INTRA42_DEMO !== "1")) {
+  const configured = process.env.EXPO_PUBLIC_42GO_OAUTH_URL;
+  if (all || (configured && process.env.EXPO_PUBLIC_42GO_DEMO !== "1")) {
     const origin = new URL(all ? backendOrigin : configured);
     if (origin.protocol === "http:" && ["localhost", "127.0.0.1"].includes(origin.hostname)) {
       const ready = await healthy(origin.origin);
@@ -80,26 +92,12 @@ async function run() {
           `Backend already running at ${origin.origin}. Stop login:mobile or the existing dev session before running dev:all.`,
         );
       if (!ready) {
-        const service = launch(
-          all && !review
-            ? ["../../scripts/dev-functions.mjs"]
-            : [
-                "--experimental-strip-types",
-                review ? "server/review/server.ts" : "server/oauth.mjs",
-              ],
-          {
-            ...process.env,
-            PORT: origin.port || "80",
-          },
-          "Backend",
-        );
+        if (origin.port !== "8787")
+          throw new Error("Use port 8787 to start the local Firebase API.");
+        const service = launch(["../../scripts/dev-functions.mjs"], process.env, "Backend");
         for (let attempt = 0; !(await healthy(origin.origin)); attempt++) {
           if (stopping) return;
-          if (
-            service.exitCode !== null ||
-            service.signalCode !== null ||
-            attempt >= (all && !review ? 1800 : review ? 200 : 50)
-          )
+          if (service.exitCode !== null || service.signalCode !== null || attempt >= 1800)
             throw new Error(`Could not start the sign-in service at ${origin.origin}.`);
           await delay(100);
         }
@@ -118,18 +116,28 @@ async function run() {
     }
   }
   if (stopping) return;
-  const metro = launch(
-    [require.resolve("expo/bin/cli"), "start", "--dev-client", ...metroArgs],
-    process.env,
-    "Metro",
+  if (all) {
+    const cwd = fileURLToPath(new URL("../../web/", import.meta.url));
+    const vite = join(
+      dirname(require.resolve("vite/package.json", { paths: [cwd] })),
+      "bin/vite.js",
+    );
+    watchAppExit(
+      launch(
+        [vite, "--host", "127.0.0.1", "--port", webPort, "--strictPort"],
+        process.env,
+        "Web",
+        cwd,
+      ),
+    );
+  }
+  watchAppExit(
+    launch(
+      [require.resolve("expo/bin/cli"), "start", "--dev-client", ...metroArgs],
+      process.env,
+      "Metro",
+    ),
   );
-  metro.once("exit", (code) => {
-    if (!stopping) {
-      process.exitCode = code || 0;
-      stop();
-      if (code && terminal) console.error(terminal.recent("Metro"));
-    }
-  });
 }
 
 run().catch((error) => {
