@@ -98,8 +98,11 @@ Demo slot changes stay in memory.
 Sign in to 42go on the iPhone 17 simulator, then run
 `npm run screenshots:mobile` from the repository root with FFmpeg installed.
 The script starts a separate Metro server and reuses the session saved by the
-installed development build. It captures Login, Home, Projects, Holy Graph,
-Project list, Slots, and Clusters. The Login capture displays the native
+installed development build. It captures Login, Home, an open Exam modal, Projects, Holy Graph,
+Project list, Slots, and Clusters. The Exam capture uses a local preview when
+the signed-in account has no exam in its agenda. The Home capture scrolls down
+20 points to keep the coalition emblem visible; this offset applies only in screenshot mode.
+The Login capture displays the native
 sign-in screen without ending the session. The Slots preview is local to the
 capture and does not create or cancel any booking on the account.
 
@@ -417,6 +420,16 @@ Home and profile cards read the coalition associated with each course from its
 Intra profile page. The official accent colors the avatar border and level
 progress. The card, contact details, and loading skeleton use related shades.
 Courses without a matching coalition use a neutral palette.
+
+Tap the profile's coalition ribbon to open its native detail screen. The backend
+reads the official profile website using the user's session cookies, including
+its cover, emblem, score, master, contributors and recent scores. All coalitions
+opens the native ranking in the official order; contributor names open native
+profiles. All scores opens a native paginated list of score changes; Compare opens the
+native score history chart. The backend reads `/blocs/:id/stats` with session
+cookies, validates the series and preserves their order, timestamps and colors.
+Tap the chart to inspect scores by date or tap a legend entry to hide its line.
+All coalition screens support pull to refresh and keep navigation inside the app.
 
 Pull down from the top of Home to refresh the profile, agenda, pending
 evaluations, and logtime. Projects and achievements update with the profile.
@@ -782,11 +795,31 @@ as the template.
   Dates still in the agenda retain their events and subscriptions across logins.
   Sign-in also fills missing Logtime days through today, starting with the four
   months shown in the app. Saved days, including days off, stay intact.
+  The test profile includes Milestone Deadline and Common Core ETA using the
+  existing profile progress panels. Its seven-milestone plan is initialized in
+  Firestore on seed or first access, with dates relative to initialization and
+  milestone 0 already validated. Subsequent logins preserve that plan. Weekly
+  attendance is calculated from saved Logtime sessions for the last four weeks.
+  The review profile uses Code Alliance's name, green accent `#148c70`, emblem
+  and cover, with the same profile rendering as real accounts.
 - **Slots** supports opening and canceling evaluation availability. The review
   service saves slots in Firestore and applies the same booking window and
   15-minute increments as the app.
 - **Projects** shows a fictional project catalog with details, search, recommended
   projects, and a Holy Graph derived from the same projects and prerequisites.
+  Open **Signal Relay → See my project page → Set the project as finished** to
+  enable **Subscribe to defense**. The seed script and test login create missing
+  two-hour availability windows starting at 10 am, 2 pm, and 4 pm (Lisbon time)
+  for the next 14 days. Each window offers 30-minute evaluations starting every
+  15 minutes. Choose an interval and confirm **Subscribe** to save the booking in
+  `review/signal-relay-defenses` in the emulator (`42go_review` in production).
+  Bookings survive subsequent logins, appear in Pending evaluations and on the
+  project page, and prevent scheduling the same evaluator twice. Up to three
+  different fictional classmates can evaluate this project.
+  After finishing Signal Relay, **Give up** uses the same confirmation as a real
+  account. Confirming saves a grade of 0 and the withdrawal time in Firestore,
+  cancels pending defenses (retaining their records), and disables further
+  scheduling for the project. This state persists across logins.
 - **Search** finds fictional classmates by login or name. The feedback logs link
   to those same profiles and include completed evaluations for fictional projects.
   The server seeds these fixtures and the project catalog at the first test login.
@@ -795,6 +828,13 @@ Run the integration test while the review environment is running:
 
 ```sh
 node --env-file=apps/mobile/.env --test apps/mobile/server/review/review.integration.mjs
+```
+
+To test evaluation subscriptions against the running Firestore emulator with
+an isolated demo project (without changing the simulator account):
+
+```sh
+node --experimental-strip-types --test apps/mobile/server/review/defense.integration.mjs
 ```
 
 Stop the command with Ctrl+C to export emulator data to the ignored

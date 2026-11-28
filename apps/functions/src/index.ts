@@ -1,5 +1,6 @@
 import "reflect-metadata";
 import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import { Module } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { ExpressAdapter } from "@nestjs/platform-express";
@@ -46,18 +47,24 @@ async function createApp() {
         return;
       }
     }
+    const deadline = Date.now() + 90_000;
     const operation = queue
       .catch(() => {})
       .then(async () => {
         const db = sessionDatabase();
         const lock = db.doc("42go_internal/runtime");
         const owner = randomUUID();
-        const acquired = await db.runTransaction(async (tx) => {
-          const current = await tx.get(lock);
-          if ((current.data()?.until ?? 0) > Date.now()) return false;
-          tx.set(lock, { owner, until: Date.now() + 180_000 });
-          return true;
-        });
+        let acquired = false;
+        while (!acquired && Date.now() < deadline && !res.destroyed) {
+          acquired = await db.runTransaction(async (tx) => {
+            const current = await tx.get(lock);
+            if ((current.data()?.until ?? 0) > Date.now()) return false;
+            tx.set(lock, { owner, until: Date.now() + 180_000 });
+            return true;
+          });
+          if (!acquired) await delay(250);
+        }
+        if (res.destroyed && !acquired) return;
         if (!acquired) {
           res.setHeader("Retry-After", "1");
           res.status(503).json({ error: "The service is busy. Try again shortly." });

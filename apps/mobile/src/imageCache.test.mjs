@@ -150,3 +150,16 @@ test("storage failures still display downloaded icons; invalid or canceled downl
   );
   assert.equal(cache.disk.size, 0);
 });
+
+test("avatar validation accepts GIF data and rejects non-image responses", () => {
+  const avatarSource = stripTypeScriptTypes(
+    readFileSync(new URL("./avatarCache.ts", import.meta.url), "utf8"),
+  )
+    .replace(/^import .*;\n/gm, "")
+    .replaceAll("export ", "");
+  const valid = runInNewContext(`${avatarSource}\nisAvatarUri`);
+  assert.equal(valid("data:image/gif;base64,R0lGODlh"), true);
+  assert.equal(valid("data:image/jpeg;base64,dGVzdA=="), true);
+  assert.equal(valid("data:text/html;base64,dGVzdA=="), false);
+  assert.equal(valid("https://cdn.intra.42.fr/users/carolsan.gif"), false);
+});

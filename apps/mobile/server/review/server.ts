@@ -5,13 +5,27 @@ import { json } from "@42go/portal-server/http";
 import { hashSessionToken } from "@42go/portal-server/session-crypto";
 import { getApps, initializeApp } from "firebase-admin/app";
 import { getStorage } from "firebase-admin/storage";
-import type { CompletedEvaluation, EvaluationPoint, Profile, Slot } from "../../src/api.js";
+import type {
+  CompletedEvaluation,
+  EvaluationPoint,
+  PendingEvaluation,
+  Profile,
+  Slot,
+} from "../../src/api.js";
 import type { Workstation } from "../../src/clusters/maps.js";
 import type { MarkedProject } from "../../src/home/marks.js";
 import type { OfficialProjectOverview } from "../../src/projects/overview.js";
 import type { Token } from "../../src/session-token.js";
 import { reviewAgenda, timeZone } from "./agenda.ts";
-import { fillReviewLogtime, readReviewLogtime } from "./logtime.ts";
+import {
+  defenseCalendar,
+  giveUpReviewProject,
+  ReviewDefenseError,
+  reviewDefense,
+  signalRelaySubmission,
+} from "./defense.ts";
+import { fillReviewLogtime, readReviewLogtime, reviewAttendance } from "./logtime.ts";
+import { reviewPace } from "./progress.ts";
 import { catalog, type ReviewFixtures, type ReviewProject, seedCatalog } from "./seed.ts";
 import { db, reviewCollection, reviewSessions } from "./store.ts";
 
@@ -153,7 +167,7 @@ function toProject(project: ReviewProject) {
 }
 
 const emptyLists =
-  /^\/(?:me\/evaluations|achievements_users|blocs|campus\/38\/achievements|users\/\d+\/(?:coalitions|scale_teams))$/;
+  /^\/(?:achievements_users|blocs|campus\/38\/achievements|users\/\d+\/(?:coalitions|scale_teams))$/;
 
 const portraitBucket = process.env.REVIEW_PORTRAITS_BUCKET;
 const photos = new Map<string, Promise<string>>();
@@ -188,6 +202,11 @@ async function portrait(login: string, size: "small" | "full") {
 }
 
 async function readApi(path: string, query: URLSearchParams) {
+  if (path === "/users/1/coalitions") {
+    if (query.has("cursus") && query.get("cursus") !== "42cursus") return [];
+    await seedCatalog();
+    return [(await catalog.get()).get("coalition")];
+  }
   if (path === "/me/events") return reviewAgenda();
   if (path === "/me/slots") {
     const [begin, end] = (query.get("range[begin_at]") ?? "").split(",").map(Date.parse);
@@ -199,11 +218,50 @@ async function readApi(path: string, query: URLSearchParams) {
       .sort((a, b) => a.begin_at.localeCompare(b.begin_at));
   }
   if (emptyLists.test(path)) return [];
+  if (path === "/users/1/pace") return reviewPace();
+  const attendance = /^\/users\/([1-9]\d*)\/attendance$/.exec(path);
+  if (attendance && Number(attendance[1]) <= 11) return reviewAttendance(Number(attendance[1]));
   if (/^\/users\/\d+\/(?:alumnization|pace|attendance)$/.test(path)) return null;
   if (path === "/campus") return [campus];
-  const { projects, students, evaluations } = (await catalog.get()).data() as ReviewFixtures & {
+  const [catalogData, submission, defenses] = await Promise.all([
+    catalog.get(),
+    signalRelaySubmission.get(),
+    defenseCalendar.get(),
+  ]);
+  const bookings = (defenses.get("bookings") ?? []) as {
+    ids: string[];
+    begin_at: string;
+    end_at: string;
+    evaluatorId: number;
+  }[];
+  const signalRelaySubmitted = submission.exists;
+  const signalRelayGivenUp = !!submission.get("gaveUpAt");
+  const { projects, students, evaluations } = catalogData.data() as ReviewFixtures & {
     projects: ReviewProject[];
   };
+  if (path === "/me/evaluations") {
+    return bookings
+      .filter((booking) => Date.parse(booking.end_at) > Date.now())
+      .sort((a, b) => a.begin_at.localeCompare(b.begin_at))
+      .map(
+        (booking) =>
+          ({
+            id: Number(booking.ids[0]),
+            user: students.find((student) => student.id === booking.evaluatorId)?.login ?? null,
+            kind: "evaluated",
+            project_name: "Signal Relay",
+            begin_at: booking.begin_at,
+          }) satisfies PendingEvaluation,
+      );
+  }
+  const projectDetails = (project: ReviewProject) => ({
+    ...toProject(project),
+    ...(project.slug === "signal-relay" && signalRelaySubmitted
+      ? signalRelayGivenUp
+        ? { registration: "finished", result: "0%", resultSuccess: false }
+        : { registration: "Waiting for evaluation" }
+      : {}),
+  });
   const reviewSeats = [
     "c1r1s2",
     "c1r1s3",
@@ -337,15 +395,20 @@ async function readApi(path: string, query: URLSearchParams) {
             : state === "done" || state === "in_progress",
         )
         .map(({ id, name, slug, state }) => {
-          const marked = !!peer || state === "done";
+          const givenUp = !peer && id === 102 && signalRelayGivenUp;
+          const marked = !!peer || state === "done" || givenUp;
           const finalMark =
             evaluations.find((entry) => entry.student === person.id && entry.project === id)
               ?.mark ?? 100;
           return {
             id,
-            status: marked ? "finished" : state,
+            status: marked
+              ? "finished"
+              : id === 102 && signalRelaySubmitted
+                ? "waiting_for_correction"
+                : state,
             marked,
-            ...(marked ? { "validated?": true, final_mark: finalMark } : {}),
+            ...(marked ? { "validated?": !givenUp, final_mark: givenUp ? 0 : finalMark } : {}),
             project: { id, name, slug },
           };
         }),
@@ -363,7 +426,9 @@ async function readApi(path: string, query: URLSearchParams) {
           login,
           cdn_uri: portraitSource(id === userId ? reviewAccountPortrait : login),
         })),
-      projects: projects.filter(({ name }) => name.toLowerCase().includes(search)).map(toProject),
+      projects: projects
+        .filter(({ name }) => name.toLowerCase().includes(search))
+        .map(projectDetails),
     };
   }
   const corrector = /^\/users\/(\d+)\/scale_teams\/as_corrector$/.exec(path);
@@ -422,7 +487,10 @@ async function readApi(path: string, query: URLSearchParams) {
         kind: "project",
         duration: `${hours} hours`,
       })),
-      states: projects.map(({ id, state }) => ({ id, state })),
+      states: projects.map(({ id, state }) => ({
+        id,
+        state: id === 102 && signalRelayGivenUp ? "fail" : state,
+      })),
       edges: [],
     };
   }
@@ -434,7 +502,7 @@ async function readApi(path: string, query: URLSearchParams) {
           name.toLowerCase().includes(search) &&
           (!query.has("recommended") || state === "available"),
       )
-      .map(toProject);
+      .map(projectDetails);
     switch (query.get("sort")) {
       case "name":
         items.sort((a, b) => a.name.localeCompare(b.name));
@@ -469,11 +537,66 @@ async function readApi(path: string, query: URLSearchParams) {
   const project =
     match && projects.find(({ slug, id }) => slug === match[1] || String(id) === match[1]);
   if (project) {
-    const details = toProject(project);
+    const submitted = project.slug === "signal-relay" && signalRelaySubmitted;
+    const givenUp = project.slug === "signal-relay" && signalRelayGivenUp;
+    const details = projectDetails(project);
     if (!match[2]) return details;
+    const registered = project.state === "in_progress" || project.state === "done";
+    const personal = match[2] === "personal" || match[2].startsWith("registrations/");
+    const teams =
+      personal && registered
+        ? [
+            {
+              id: `team-${project.id}`,
+              name: "test's group",
+              canFinish:
+                project.slug === "signal-relay" && project.state === "in_progress" && !submitted,
+              canGiveUp: submitted && !givenUp,
+              canScheduleDefense: submitted && !givenUp && bookings.length < 3,
+              ...(submitted && !givenUp
+                ? {
+                    evaluationSummary: "Peer evaluations 0/3",
+                    evaluationNotice: bookings.length
+                      ? bookings
+                          .map((booking) => {
+                            const evaluator = students.find(
+                              (student) => student.id === booking.evaluatorId,
+                            );
+                            const date = new Date(booking.begin_at).toLocaleString("en-GB", {
+                              timeZone,
+                              dateStyle: "medium",
+                              timeStyle: "short",
+                              hour12: true,
+                            });
+                            return `Evaluation with ${evaluator?.login ?? "a peer"} on ${date}.`;
+                          })
+                          .join("\n")
+                      : "Subscribe to a defense to schedule your evaluation.",
+                  }
+                : {}),
+              closed: project.state === "done" || givenUp,
+              mark: givenUp ? "0" : project.state === "done" ? "100" : "",
+              success: project.state === "done",
+              timeline: givenUp
+                ? "You gave up this project. Your group received a grade of 0."
+                : submitted
+                  ? "This team is waiting for evaluation."
+                  : "This team is locked.",
+              repository: `git@repositories.example.test:test/${project.slug}.git`,
+              progress: [
+                { label: "Registered", complete: true },
+                { label: "Submitted", complete: project.state === "done" || submitted },
+                { label: "Evaluated", complete: project.state === "done" || givenUp },
+              ],
+              evaluations: [],
+            },
+          ]
+        : undefined;
     return {
-      name: project.name,
+      name: personal && registered ? `test's ${project.name}` : project.name,
       status: details.registration,
+      ...(teams ? { teams } : {}),
+      ...(!personal && registered ? { personalSlug: project.slug } : {}),
       metadata: `${details.duration} · ${details.xp} XP`,
       description: project.description,
       keywords: ["Programming"],
@@ -531,10 +654,44 @@ export async function handleReview(req: IncomingMessage, res: ServerResponse) {
         path === "/avatar" ? { uri, userId: person.id, size } : { uri, source },
       );
     }
+    if (
+      path === "/api/projects/signal-relay/teams/team-102/defense" &&
+      ["GET", "POST"].includes(req.method ?? "")
+    ) {
+      let ids: string[] | undefined;
+      if (req.method === "POST") {
+        const body = await readBody(req);
+        if (
+          !Array.isArray(body.ids) ||
+          body.ids.length !== 2 ||
+          !body.ids.every((id) => typeof id === "string" && /^[1-9]\d*$/.test(id))
+        )
+          throw new RequestError(400, "Choose a valid evaluation time.");
+        ids = body.ids;
+      }
+      return json(
+        res,
+        200,
+        await reviewDefense(
+          url.searchParams.get("start") ?? "",
+          url.searchParams.get("end") ?? "",
+          ids,
+        ),
+      );
+    }
+    if (req.method === "POST" && path === "/api/projects/signal-relay/teams/team-102/give_up")
+      return json(res, 200, await giveUpReviewProject());
     if (req.method === "GET" && path.startsWith("/api/"))
       return json(res, 200, await readApi(path.slice(4), url.searchParams));
     if (req.method === "POST" && ["/api/slots", "/api/slots/cancel"].includes(path))
       return json(res, 200, await changeSlot(req, path.endsWith("/cancel")));
+    if (req.method === "POST" && path === "/api/projects/signal-relay/teams/team-102/finish") {
+      await db.runTransaction(async (transaction) => {
+        if (!(await transaction.get(signalRelaySubmission)).exists)
+          transaction.create(signalRelaySubmission, { submittedAt: Date.now() });
+      });
+      return json(res, 200, { saved: true });
+    }
     const registration = /^\/api\/events\/(\d+)\/subscription$/.exec(path);
     if (req.method === "POST" && registration) {
       const { action } = await readBody(req);
@@ -548,6 +705,7 @@ export async function handleReview(req: IncomingMessage, res: ServerResponse) {
   } catch (error) {
     if (res.headersSent) return;
     if (error instanceof RequestError) return json(res, error.status, { error: error.message });
+    if (error instanceof ReviewDefenseError) return json(res, 409, { error: error.message });
     console.error("Review request failed", error);
     json(res, 503, { error: "The review data service is unavailable." });
   }

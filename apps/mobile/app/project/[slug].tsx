@@ -1,20 +1,29 @@
-import { Stack, useLocalSearchParams } from "expo-router";
+import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { useEffect } from "react";
 import { Text } from "react-native";
 import { type Profile, useIntraQuery } from "../../src/api";
 import type { OfficialProjectOverview } from "../../src/projects/overview";
 import { ProjectOverviewContent } from "../../src/projects/ProjectOverviewContent";
 import { ProjectOverviewSkeleton } from "../../src/projects/ProjectOverviewSkeleton";
 import { useSession } from "../../src/session";
-import { QueryMessage, Screen, styles } from "../../src/ui";
+import { QueryMessage, Screen, styles, Toast, useToast } from "../../src/ui";
 
 export default function ProjectPage() {
-  const { slug, userId, view, registrationId, owner } = useLocalSearchParams<{
+  const { slug, userId, view, registrationId, owner, notice } = useLocalSearchParams<{
     slug: string;
     userId?: string;
     view?: string;
     registrationId?: string;
     owner?: string;
+    notice?: string;
   }>();
+  const { toast, showToast } = useToast();
+  const router = useRouter();
+  useEffect(() => {
+    if (notice !== "evaluation-subscribed") return;
+    showToast("Evaluation booked.");
+    router.setParams({ notice: undefined });
+  }, [notice, router, showToast]);
   const personal =
     view === "mine" || userId !== undefined || registrationId !== undefined || owner !== undefined;
   const validRegistration =
@@ -63,22 +72,24 @@ export default function ProjectPage() {
     );
   }
   return (
-    <Screen underHeader>
+    <Screen underHeader overlay={toast ? <Toast {...toast} /> : null}>
       <Stack.Screen options={{ title: overviewQuery.data?.name ?? "" }} />
       {personal && userId && !registration && !projectOwner ? (
         <QueryMessage
           pending={profile.isPending}
           error={profile.error}
           empty="This user is not registered for this project."
-          skeleton={<ProjectOverviewSkeleton />}
+          skeleton={<ProjectOverviewSkeleton personal />}
         />
       ) : (
         <ProjectOverviewContent
           projectSlug={slug}
+          personal={personal}
           data={overviewQuery.data}
           pending={overviewQuery.isPending}
           error={overviewQuery.error}
           onRetry={() => void overviewQuery.refetch()}
+          onFeedback={showToast}
         />
       )}
     </Screen>

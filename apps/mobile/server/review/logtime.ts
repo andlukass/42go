@@ -1,6 +1,7 @@
 import { randomInt } from "node:crypto";
 import { TZDate } from "@date-fns/tz";
 import type { Location } from "../../src/api.js";
+import type { AttendanceSummary } from "../../src/home/profile-progress.ts";
 import { timeZone } from "./agenda.ts";
 import { db, reviewCollection } from "./store.ts";
 
@@ -10,6 +11,40 @@ function logtimeFor(userId: number) {
     : db.doc(`${reviewCollection}/student-${userId}-logtime`);
 }
 type Days = Record<string, Location[]>;
+
+export async function reviewAttendance(
+  userId: number,
+  now = new Date(),
+): Promise<AttendanceSummary> {
+  await fillReviewLogtime(userId, now);
+  const sessions = Object.values(
+    ((await logtimeFor(userId).get()).get("days") ?? {}) as Days,
+  ).flat();
+  const monday = new TZDate(+now, timeZone);
+  monday.setHours(0, 0, 0, 0);
+  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+  return {
+    weeks: [4, 3, 2, 1].map((offset) => {
+      const start = new TZDate(+monday, timeZone);
+      start.setDate(start.getDate() - offset * 7);
+      const end = new TZDate(+start, timeZone);
+      end.setDate(end.getDate() + 7);
+      const seconds = Math.floor(
+        sessions.reduce(
+          (total, session) =>
+            total +
+            Math.max(
+              0,
+              Math.min(+end, Date.parse(session.end_at ?? now.toISOString())) -
+                Math.max(+start, Date.parse(session.begin_at)),
+            ),
+          0,
+        ) / 1000,
+      );
+      return { at: dayKey(start), total: `PT${seconds}S` };
+    }),
+  };
+}
 
 function dayKey(day: Date) {
   return [day.getFullYear(), day.getMonth() + 1, day.getDate()]

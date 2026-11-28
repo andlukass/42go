@@ -1,7 +1,7 @@
 import type { Page, Response } from "playwright";
 
 const cdnOrigin = "https://cdn.intra.42.fr";
-const avatarTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/avif"]);
+const avatarTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/avif", "image/gif"]);
 const maxAvatarBytes = 2 * 1024 * 1024;
 
 export function watchPortalAvatar(page: Page) {

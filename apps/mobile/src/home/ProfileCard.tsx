@@ -1,11 +1,12 @@
 import { Image, type ImageRef } from "expo-image";
+import { useRouter } from "expo-router";
 import { type ReactNode, useState } from "react";
 import { Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
 import type { Profile } from "../api";
 import { SkeletonBlock } from "../ui";
-import type { ProfilePalette } from "./coalition";
+import type { Coalition, ProfilePalette } from "./coalition";
 import { ProfilePhotoViewer } from "./ProfilePhotoViewer";
 import { ProfileSelector } from "./ProfileSelector";
 
@@ -14,6 +15,9 @@ export function ProfileCardSkeleton({ palette }: { palette: ProfilePalette }) {
   return (
     <View style={[s.banner, { backgroundColor: palette.background }]}>
       <View style={s.card}>
+        <View style={s.coalitionBadge}>
+          <SkeletonBlock width={32} height={48} radius={0} color={color} />
+        </View>
         <View style={s.skeletonStatus}>
           <SkeletonBlock color={color} width={94} height={24} radius={12} />
         </View>
@@ -195,6 +199,8 @@ export function ProfileCard({
   campus,
   course: current,
   palette,
+  coalition,
+  coalitionPending = false,
   onCourseChange,
   onTitleChange,
   savingTitle = false,
@@ -206,12 +212,15 @@ export function ProfileCard({
   campus?: string;
   course?: NonNullable<Profile["cursus_users"]>[number];
   palette: ProfilePalette;
+  coalition?: Coalition;
+  coalitionPending?: boolean;
   onCourseChange: (id: number) => void;
   onTitleChange?: (id: number) => void;
   savingTitle?: boolean;
   children?: ReactNode;
 }) {
   const [photoVisible, setPhotoVisible] = useState(false);
+  const router = useRouter();
   const selectedTitleId = user.titles_users?.find((entry) => entry.selected)?.title_id;
   const titleTemplate = user.titles?.find((title) => title.id === selectedTitleId)?.name;
   const title = titleTemplate?.replaceAll("%login", user.login) || user.login;
@@ -230,6 +239,40 @@ export function ProfileCard({
   return (
     <View style={[s.banner, { backgroundColor: palette.background }]}>
       <View style={s.card}>
+        {coalitionPending ? (
+          <View
+            style={s.coalitionBadge}
+            accessibilityLabel="Loading coalition emblem"
+            accessibilityState={{ busy: true }}
+          >
+            <SkeletonBlock width={32} height={48} radius={0} color={palette.skeleton} />
+          </View>
+        ) : coalition?.image_url ? (
+          <Pressable
+            style={s.coalitionBadge}
+            accessible
+            accessibilityRole="button"
+            accessibilityLabel={`Open ${coalition.name} coalition`}
+            disabled={!coalition.bloc_id}
+            onPress={() =>
+              router.push({
+                pathname: "/coalition",
+                params: { bloc: String(coalition.bloc_id), id: String(coalition.id) },
+              })
+            }
+          >
+            <Svg width={32} height={48} viewBox="0 0 32 48" accessible={false}>
+              <Path d="M0 0H32V36L16 48L0 36Z" fill={palette.accent} />
+            </Svg>
+            <Image
+              source={{ uri: coalition.image_url }}
+              tintColor="#fff"
+              contentFit="contain"
+              style={s.coalitionIcon}
+              accessible={false}
+            />
+          </Pressable>
+        ) : null}
         <View style={s.availability}>
           <View
             style={[
@@ -362,6 +405,8 @@ export function ProfileCard({
 }
 
 const s = StyleSheet.create({
+  coalitionBadge: { position: "absolute", top: 0, left: 16, width: 32, height: 48, zIndex: 1 },
+  coalitionIcon: { position: "absolute", top: 10, left: 5, width: 22, height: 26 },
   skeletonStatus: { alignSelf: "flex-end", marginTop: 8, marginRight: 12 },
   banner: { padding: 12, gap: 12, borderRadius: 13 },
   card: {

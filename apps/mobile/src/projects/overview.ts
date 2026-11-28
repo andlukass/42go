@@ -27,6 +27,10 @@ export type OfficialProjectOverview = {
 };
 
 export type PersonalProjectTeam = {
+  canScheduleDefense?: boolean;
+  evaluationSummary?: string;
+  evaluationNotice?: string;
+  canGiveUp?: boolean;
   canFinish: boolean;
   closed: boolean;
   id: string;

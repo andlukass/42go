@@ -1,5 +1,15 @@
 import { pathToFileURL } from "node:url";
+import { seedReviewDefense } from "./defense.ts";
+import { reviewPace } from "./progress.ts";
 import { db, reviewCollection } from "./store.ts";
+
+const reviewCoalition = {
+  id: 515,
+  name: "Code Alliance",
+  color: "#148c70",
+  image_url: "https://cdn.intra.42.fr/coalition/image/515/Code_Alliance.svg",
+  cover_url: "https://cdn.intra.42.fr/coalition/cover/515/code_alliance__1_.png",
+};
 
 const projects = [
   {
@@ -231,6 +241,7 @@ function reviewFixtures() {
       completedAt: new Date(Date.now() - (student.id + 7) * 86_400_000).toISOString(),
     })),
     studentFixtureVersion: 3,
+    coalition: reviewCoalition,
     evaluations: evaluations.map(({ daysAgo, ...evaluation }) => ({
       ...evaluation,
       begin_at: new Date(Date.now() - daysAgo * 86_400_000).toISOString(),
@@ -245,6 +256,7 @@ export const catalog = db.doc(`${reviewCollection}/catalog`);
 export async function seedCatalog(replace = false) {
   if (replace) {
     await catalog.set({ projects, ...reviewFixtures() });
+    await Promise.all([seedReviewDefense(), reviewPace()]);
     return;
   }
   await db.runTransaction(async (transaction) => {
@@ -252,14 +264,17 @@ export async function seedCatalog(replace = false) {
     if (!saved.exists) transaction.create(catalog, { projects, ...reviewFixtures() });
     else if (saved.get("studentFixtureVersion") !== 3 || !saved.get("evaluations"))
       transaction.set(catalog, reviewFixtures(), { merge: true });
+    else if (saved.get("coalition.image_url") !== reviewCoalition.image_url)
+      transaction.update(catalog, { coalition: reviewCoalition });
   });
+  await Promise.all([seedReviewDefense(), reviewPace()]);
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   try {
     await seedCatalog(!process.argv.includes("--production"));
     console.log(
-      `Seeded ${projects.length} fictional projects, their graph layout, profiles and feedback.`,
+      `Seeded ${projects.length} fictional projects, their graph layout, profiles, feedback and evaluation availability.`,
     );
   } finally {
     await db.terminate();

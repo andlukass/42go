@@ -9,6 +9,7 @@ import { readSessionRecords, writeSessionRecords } from "@42go/portal-server/ses
 import {
   finishPortalProject,
   managePortalSlots,
+  manageProjectDefense,
   readPortalAttachment,
   readPortalClusterMaps,
   readPortalProjectDetails,
@@ -49,7 +50,12 @@ onSessionReload(() => {
       (entry.refresh_session !== undefined && typeof entry.refresh_session !== "string")
     )
       continue;
-    sessions.set(entry.key, entry);
+    sessions.set(entry.key, {
+      ...entry,
+      savingProject: false,
+      savingEvent: false,
+      savingTitle: false,
+    });
   }
 });
 function persist() {
@@ -382,9 +388,64 @@ export async function handlePortal(req: IncomingMessage, res: ServerResponse, ur
     }
     return true;
   }
-  const finishProject = /^\/api\/projects\/([a-z0-9_-]+)\/teams\/(team-[1-9]\d*)\/finish$/i.exec(
+  const defense = /^\/api\/projects\/([a-z0-9_-]+)\/teams\/(team-[1-9]\d*)\/defense$/i.exec(
     url.pathname,
   );
+  if (defense && ["GET", "POST"].includes(req.method ?? "")) {
+    if ([...url.searchParams.keys()].some((key) => !["start", "end"].includes(key))) {
+      json(res, 400, { error: "Invalid evaluation calendar." });
+      return true;
+    }
+    if (req.method === "POST" && session.savingProject) {
+      json(res, 409, { error: "A project change is already in progress." });
+      return true;
+    }
+    if (req.method === "POST") session.savingProject = true;
+    try {
+      let ids: string[] | undefined;
+      if (req.method === "POST") {
+        if (req.headers["content-type"]?.split(";")[0] !== "application/json")
+          throw new Error("Use JSON for evaluation bookings.");
+        let raw = "";
+        for await (const chunk of req) {
+          raw += chunk;
+          if (raw.length > 8192) throw new Error("Request too large.");
+        }
+        const body = JSON.parse(raw);
+        if (
+          !Array.isArray(body?.ids) ||
+          !body.ids.length ||
+          body.ids.length > 32 ||
+          !body.ids.every((id: unknown) => typeof id === "string" && /^[1-9]\d*$/.test(id))
+        )
+          throw new Error("Choose a valid evaluation time.");
+        ids = body.ids;
+      }
+      json(
+        res,
+        200,
+        await manageProjectDefense(
+          session.refresh_session ?? session.access_token,
+          defense[1],
+          defense[2],
+          url.searchParams.get("start") ?? "",
+          url.searchParams.get("end") ?? "",
+          ids,
+        ),
+      );
+    } catch (error) {
+      json(res, 502, {
+        error: error instanceof Error ? error.message : "Could not load evaluations.",
+      });
+    } finally {
+      if (req.method === "POST") session.savingProject = false;
+    }
+    return true;
+  }
+  const finishProject =
+    /^\/api\/projects\/([a-z0-9_-]+)\/teams\/(team-[1-9]\d*)\/(finish|give_up)$/i.exec(
+      url.pathname,
+    );
   if (req.method === "POST" && finishProject && !url.search) {
     if (session.savingProject) {
       json(res, 409, { error: "A project change is already in progress." });
@@ -399,6 +460,7 @@ export async function handlePortal(req: IncomingMessage, res: ServerResponse, ur
           session.refresh_session ?? session.access_token,
           finishProject[1],
           finishProject[2],
+          finishProject[3] === "give_up",
         ),
       );
     } catch (error) {

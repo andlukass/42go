@@ -3,12 +3,14 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { type APIRequestContext, type BrowserContext, request } from "playwright";
 import { parseMetaClusterMaps } from "./cluster-maps.ts";
 import { isLocalPost, json } from "./http.ts";
+import { projectDefense } from "./project-defense.ts";
 import {
   parseProjectOverview,
   parseProjectStats,
   parseProjectTeams,
   parseRegistrationStats,
   projectFinishAction,
+  projectGiveUpAction,
   projectUnregistration,
 } from "./project-details.ts";
 import {
@@ -584,7 +586,12 @@ export async function unregisterPortalProject(token: string, slug: string) {
   return { unregistered: true };
 }
 
-export async function finishPortalProject(token: string, slug: string, teamId: string) {
+export async function finishPortalProject(
+  token: string,
+  slug: string,
+  teamId: string,
+  giveUp = false,
+) {
   if (!/^[a-z0-9_-]+$/i.test(slug) || !/^team-[1-9]\d*$/.test(teamId))
     throw new Error("Invalid project team.");
   const session = sessions.get(keyFor(token));
@@ -594,7 +601,7 @@ export async function finishPortalProject(token: string, slug: string, teamId: s
   const options = { headers: { Accept: "text/html", "X-Requested-With": "" }, maxRedirects: 0 };
   const current = await context.get(page, options);
   if (!current.ok()) throw new Error("42 could not load your project team.");
-  const action = projectFinishAction(await current.text(), teamId);
+  const action = (giveUp ? projectGiveUpAction : projectFinishAction)(await current.text(), teamId);
   if (!action || (action.slug && action.slug !== slug))
     throw new Error("42 does not allow finishing this project team.");
   if (!action.csrf) throw new Error("Your project session expired. Sign in again.");
@@ -617,7 +624,7 @@ export async function finishPortalProject(token: string, slug: string, teamId: s
   if (!updated.ok())
     throw new Error("Could not verify the delivery. Refresh the project before trying again.");
   const team = parseProjectTeams(await updated.text()).find((team) => team.id === teamId);
-  if (!team || team.canFinish || (!team.closed && !team.mark))
+  if (!team || team.canFinish || (giveUp && team.canGiveUp) || (!team.closed && !team.mark))
     throw new Error("42 did not confirm the delivery. Refresh the project before trying again.");
   await saveCookies(keyFor(token), session);
   return { finished: true };
@@ -680,4 +687,19 @@ export async function readPortalImage(token: string, url: URL, maxBytes: number)
   } finally {
     await response.dispose();
   }
+}
+
+export async function manageProjectDefense(
+  token: string,
+  slug: string,
+  teamId: string,
+  start: string,
+  end: string,
+  ids?: string[],
+) {
+  const session = sessions.get(keyFor(token));
+  if (!session) throw new Error("Sign in again to schedule an evaluation.");
+  const result = await projectDefense(await session.context, slug, teamId, start, end, ids);
+  await saveCookies(keyFor(token), session);
+  return result;
 }

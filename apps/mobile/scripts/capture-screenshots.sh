@@ -131,7 +131,8 @@ xcrun simctl openurl "$device_id" "$scheme://expo-development-client/?url=$encod
 wait_for_screen ready
 
 capture login /screenshot-login
-capture home /
+capture home / "&screenshotHomeScroll=1"
+capture exam / "&screenshotExam=1"
 capture projects /projects
 capture holy-graph /holy-graph
 capture project-list /project-list

@@ -1,5 +1,5 @@
 import { BlurTargetView, BlurView } from "expo-blur";
-import { type ReactNode, type Ref, useEffect, useRef, useState } from "react";
+import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
   type DimensionValue,
@@ -7,10 +7,13 @@ import {
   Pressable,
   ScrollView,
   type ScrollViewProps,
+  type StyleProp,
   StyleSheet,
   Text,
   View,
+  type ViewStyle,
 } from "react-native";
+import Animated, { FadeInDown, ReduceMotion } from "react-native-reanimated";
 import { type Edge, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { theme } from "./theme";
@@ -19,16 +22,16 @@ export function useToast() {
   const [toast, setToast] = useState<{ message: string; error: boolean } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
-  function hideToast() {
+  const hideToast = useCallback(() => {
     clearTimeout(timer.current);
     setToast(null);
-  }
-  function showToast(message: string, error = false) {
+  }, []);
+  const showToast = useCallback((message: string, error = false) => {
     clearTimeout(timer.current);
     setToast({ message, error });
     AccessibilityInfo.announceForAccessibility(message);
     timer.current = setTimeout(() => setToast(null), 3000);
-  }
+  }, []);
   return { toast, showToast, hideToast };
 }
 
@@ -43,7 +46,8 @@ export function Toast({
 }) {
   const insets = useSafeAreaInsets();
   return (
-    <View
+    <Animated.View
+      entering={FadeInDown.duration(500).reduceMotion(ReduceMotion.System)}
       pointerEvents="none"
       accessibilityRole="alert"
       style={{
@@ -61,7 +65,7 @@ export function Toast({
       }}
     >
       <Text style={{ color: "#fff", fontSize: 16 }}>{message}</Text>
-    </View>
+    </Animated.View>
   );
 }
 
@@ -87,6 +91,7 @@ export function Screen({
   refreshControl,
   stickyHeaderIndices,
   scrollRef,
+  contentOffset,
   scrollUnderStatusBar = false,
   underHeader = false,
   scrollEnabled = true,
@@ -96,6 +101,7 @@ export function Screen({
   refreshControl?: ScrollViewProps["refreshControl"];
   stickyHeaderIndices?: ScrollViewProps["stickyHeaderIndices"];
   scrollRef?: Ref<ScrollView>;
+  contentOffset?: ScrollViewProps["contentOffset"];
   scrollUnderStatusBar?: boolean;
   underHeader?: boolean;
   scrollEnabled?: boolean;
@@ -106,6 +112,7 @@ export function Screen({
     <ScrollView
       scrollEnabled={scrollEnabled}
       ref={scrollRef}
+      contentOffset={contentOffset}
       contentContainerStyle={[
         styles.content,
         scrollUnderStatusBar && { paddingTop: top + theme.spacing },
@@ -164,12 +171,14 @@ export function Button({
   disabled = false,
   variant = "primary",
   icon,
+  style,
 }: {
   title: string;
   onPress: () => void;
   disabled?: boolean;
   variant?: "primary" | "secondary" | "outline" | "danger";
   icon?: ReactNode;
+  style?: StyleProp<ViewStyle>;
 }) {
   return (
     <Pressable
@@ -180,6 +189,7 @@ export function Button({
         styles.button,
         (variant === "secondary" || variant === "outline") && styles.secondaryButton,
         variant === "danger" && styles.dangerButton,
+        style,
         disabled && { opacity: 0.5 },
       ]}
     >

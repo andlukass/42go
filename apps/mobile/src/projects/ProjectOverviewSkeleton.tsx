@@ -2,7 +2,7 @@ import { StyleSheet, View } from "react-native";
 import { theme } from "../theme";
 import { SkeletonBlock, styles } from "../ui";
 
-export function ProjectOverviewSkeleton() {
+export function ProjectOverviewSkeleton({ personal = false }: { personal?: boolean } = {}) {
   return (
     <View
       accessibilityLabel="Loading project details"
@@ -20,50 +20,66 @@ export function ProjectOverviewSkeleton() {
           <SkeletonBlock width={108} height={16} />
         </View>
       </View>
-      <View style={styles.card}>
-        <SkeletonBlock width={114} height={18} />
-        <View style={s.lines}>
-          <SkeletonBlock height={14} />
-          <SkeletonBlock width="94%" height={14} />
-          <SkeletonBlock width="88%" height={14} />
-          <SkeletonBlock width="60%" height={14} />
+      {personal && (
+        <View style={styles.card}>
+          <SkeletonBlock width="55%" height={20} />
+          <SkeletonBlock width="80%" height={16} />
+          <SkeletonBlock width={120} height={18} />
+          <SkeletonBlock height={64} />
+          <SkeletonBlock width="70%" height={16} />
+          <SkeletonBlock height={48} />
         </View>
-      </View>
-      <View style={styles.card}>
-        {["keywords", "skills"].map((group) => (
-          <View key={group} style={s.lines}>
-            <SkeletonBlock width={group === "keywords" ? 90 : 52} height={18} />
-            <View style={s.list}>
-              <SkeletonBlock width="58%" height={14} />
-              <SkeletonBlock width="72%" height={14} />
-              <SkeletonBlock width="45%" height={14} />
+      )}
+      {!personal && (
+        <>
+          <View style={styles.card}>
+            <SkeletonBlock width={114} height={18} />
+            <View style={s.lines}>
+              <SkeletonBlock height={14} />
+              <SkeletonBlock width="94%" height={14} />
+              <SkeletonBlock width="88%" height={14} />
+              <SkeletonBlock width="60%" height={14} />
             </View>
           </View>
-        ))}
-      </View>
-      <View style={styles.card}>
-        <SkeletonBlock width={130} height={18} />
-        {["attempts", "finished", "active", "waiting", "without-team", "eligible"].map((key) => (
-          <View key={key} style={s.document}>
-            <SkeletonBlock width={20} height={20} />
-            <SkeletonBlock width="75%" height={14} />
+          <View style={styles.card}>
+            {["keywords", "skills"].map((group) => (
+              <View key={group} style={s.lines}>
+                <SkeletonBlock width={group === "keywords" ? 90 : 52} height={18} />
+                <View style={s.list}>
+                  <SkeletonBlock width="58%" height={14} />
+                  <SkeletonBlock width="72%" height={14} />
+                  <SkeletonBlock width="45%" height={14} />
+                </View>
+              </View>
+            ))}
           </View>
-        ))}
-      </View>
-      <View style={styles.card}>
-        <SkeletonBlock width={110} height={18} />
-        <View style={s.chart}>
-          <View style={s.ring} />
-        </View>
-        {["pending", "success", "fail"].map((key) => (
-          <View key={key} style={s.legend}>
-            <SkeletonBlock width={10} height={10} radius={2} />
-            <SkeletonBlock width={100} height={14} />
-            <View style={{ flex: 1 }} />
-            <SkeletonBlock width={38} height={14} />
+          <View style={styles.card}>
+            <SkeletonBlock width={130} height={18} />
+            {["attempts", "finished", "active", "waiting", "without-team", "eligible"].map(
+              (key) => (
+                <View key={key} style={s.document}>
+                  <SkeletonBlock width={20} height={20} />
+                  <SkeletonBlock width="75%" height={14} />
+                </View>
+              ),
+            )}
           </View>
-        ))}
-      </View>
+          <View style={styles.card}>
+            <SkeletonBlock width={110} height={18} />
+            <View style={s.chart}>
+              <View style={s.ring} />
+            </View>
+            {["pending", "success", "fail"].map((key) => (
+              <View key={key} style={s.legend}>
+                <SkeletonBlock width={10} height={10} radius={2} />
+                <SkeletonBlock width={100} height={14} />
+                <View style={{ flex: 1 }} />
+                <SkeletonBlock width={38} height={14} />
+              </View>
+            ))}
+          </View>
+        </>
+      )}
     </View>
   );
 }

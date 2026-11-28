@@ -1,6 +1,14 @@
 import type { Profile } from "../api";
 
-export type Coalition = { id: number; name: string; color: string | null };
+import type { Coalition } from "./coalition-data";
+
+export type {
+  Coalition,
+  CoalitionDetails,
+  CoalitionPerson,
+  CoalitionSummary,
+} from "./coalition-data";
+
 export function defaultProfileCourse(
   courses: NonNullable<Profile["cursus_users"]>,
   coalitions: ReadonlyMap<number, Coalition>,

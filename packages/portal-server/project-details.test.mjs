@@ -159,3 +159,32 @@ test("negative campus grades from the official Libft statistics do not discard a
   }
   assert.throws(() => parseProjectStats({ ...stats, success: { true: -1 } }));
 });
+
+test("finish availability resolves the official confirmation modal without submitting it", async () => {
+  const { projectFinishAction, parseProjectTeams } = await import("./project-details.ts");
+  const html = `<meta name="csrf-token" content="private-csrf">
+    <div id="teams-accordion"><div class="team-item">
+      <span class="team-name">My team</span><div class="team-content" id="team-123">
+        <button data-toggle="modal" data-target="#beforeCloseProjectModalContainer">Set the project as finished</button>
+      </div>
+    </div></div>
+    <div id="beforeCloseProjectModalContainer">
+      <form method="post" action="/projects/test/teams/123/close">
+        <input type="hidden" name="_method" value="put">
+        <button type="submit">Finish test</button>
+      </form>
+    </div>`;
+  assert.equal(parseProjectTeams(html)[0].canFinish, true);
+  assert.equal(projectFinishAction(html, "team-123").method, "put");
+  assert.equal(projectFinishAction(html, "team-123").path, "/projects/test/teams/123/close");
+  for (const changed of [
+    html.replace("/teams/123/close", "/teams/456/close"),
+    html.replace('type="submit"', 'type="submit" disabled'),
+    html.replace('data-toggle="modal"', 'disabled data-toggle="modal"'),
+    html.replace('data-target="#beforeCloseProjectModalContainer"', 'data-target="#missingModal"'),
+    html.replace("/projects/test/teams/123/close", "https://evil.example/teams/123/close"),
+  ]) {
+    assert.equal(projectFinishAction(changed, "team-123"), null);
+    assert.equal(parseProjectTeams(changed)[0].canFinish, false);
+  }
+});

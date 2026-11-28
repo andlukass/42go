@@ -11,7 +11,7 @@ export default function Root() {
   return (
     <QueryClientProvider client={client}>
       <SessionProvider>
-        <Stack screenOptions={{ headerShown: false }}>
+        <Stack screenOptions={{ headerShown: false, headerBackButtonMenuEnabled: false }}>
           <Stack.Protected guard={screenshots}>
             <Stack.Screen name="screenshot-login" />
           </Stack.Protected>
@@ -69,6 +69,30 @@ export default function Root() {
             options={{
               headerShown: true,
               title: "Project students",
+              headerBackButtonDisplayMode: "minimal",
+            }}
+          />
+          <Stack.Screen
+            name="project-defense"
+            options={{
+              headerShown: true,
+              title: "Schedule evaluation",
+              headerBackButtonDisplayMode: "minimal",
+            }}
+          />
+          <Stack.Screen
+            name="coalition"
+            options={{
+              headerShown: true,
+              title: "Coalition",
+              headerBackButtonDisplayMode: "minimal",
+            }}
+          />
+          <Stack.Screen
+            name="coalition-scores"
+            options={{
+              headerShown: true,
+              title: "Score history",
               headerBackButtonDisplayMode: "minimal",
             }}
           />

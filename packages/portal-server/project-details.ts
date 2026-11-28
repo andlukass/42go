@@ -1,4 +1,5 @@
 import { load } from "cheerio";
+import { defenseLink } from "./project-defense.ts";
 
 const clean = (text: string) => text.replace(/\s+/g, " ").trim();
 export function parseProjectOverview(html: string) {
@@ -84,6 +85,10 @@ export function parseProjectTeams(html: string) {
       const team = $(e);
       return {
         id: team.find(".team-content").attr("id") ?? clean(team.find(".team-name").text()),
+        canScheduleDefense: !!defenseLink(html, team.find(".team-content").attr("id") ?? ""),
+        evaluationSummary: clean(team.find(".team-subtitle").text()),
+        evaluationNotice: clean(team.find(".team-notice").text()),
+        canGiveUp: !!projectGiveUpAction(html, team.find(".team-content").attr("id") ?? ""),
         canFinish: !!projectFinishAction(html, team.find(".team-content").attr("id") ?? ""),
         closed:
           /\band closed\b/i.test(team.find(".team-lock-and-close").text()) ||
@@ -221,6 +226,12 @@ export function projectUnregistration(html: string) {
 }
 
 export function projectFinishAction(html: string, teamId: string) {
+  return projectTeamAction(html, teamId, "finish");
+}
+export function projectGiveUpAction(html: string, teamId: string) {
+  return projectTeamAction(html, teamId, "give_up");
+}
+function projectTeamAction(html: string, teamId: string, action: "finish" | "give_up") {
   if (!/^team-[1-9]\d*$/.test(teamId)) return null;
   const $ = load(html);
   const team = $("#teams-accordion .team-item").filter(
@@ -228,20 +239,30 @@ export function projectFinishAction(html: string, teamId: string) {
   );
   const control = team
     .find("a, button, input[type='submit']")
+    .not("[data-dismiss]")
     .filter((_, e) =>
-      /^set (?:the )?project as finished$/i.test(clean($(e).text() || $(e).attr("value") || "")),
+      (action === "finish" ? /^set (?:the )?project as finished$/i : /^give up$/i).test(
+        clean($(e).text() || $(e).attr("value") || ""),
+      ),
     )
     .first();
   if (!control.length || control.is("[disabled], .disabled")) return null;
-  const form = control.closest("form");
+  const target = control.attr("data-target");
+  const modal =
+    control.attr("data-toggle") === "modal" && target && /^#[a-z][a-z0-9_-]*$/i.test(target)
+      ? $(target)
+      : null;
+  const form = modal ? modal.find("form[action]").first() : control.closest("form");
+  const submit = modal ? form.find("button[type='submit'], input[type='submit']").first() : control;
+  if (!submit.length || submit.is("[disabled], .disabled")) return null;
   const method = (
-    control.attr("data-method") ??
+    submit.attr("data-method") ??
     form.find("input[name='_method']").attr("value") ??
     form.attr("method") ??
     ""
   ).toLowerCase();
   if (!["post", "patch", "put"].includes(method)) return null;
-  const href = control.attr("href") ?? form.attr("action") ?? "";
+  const href = submit.attr("href") ?? form.attr("action") ?? "";
   if (!URL.canParse(href, "https://projects.intra.42.fr")) return null;
   const url = new URL(href, "https://projects.intra.42.fr");
   const match = /^\/(?:projects\/([a-z0-9_-]+)\/)?teams\/([1-9]\d*)(?:\/[a-z_]+)?$/i.exec(
@@ -254,7 +275,8 @@ export function projectFinishAction(html: string, teamId: string) {
     url.search ||
     url.hash ||
     !match ||
-    `team-${match[2]}` !== teamId
+    `team-${match[2]}` !== teamId ||
+    !url.pathname.endsWith(action === "give_up" ? "/give_up" : "/close")
   )
     return null;
   return {

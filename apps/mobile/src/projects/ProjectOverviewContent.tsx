@@ -24,15 +24,19 @@ const activityIcons = [
 export function ProjectOverviewContent({
   data,
   projectSlug,
+  personal = false,
   pending,
   error,
   onRetry,
+  onFeedback,
 }: {
   data?: OfficialProjectOverview;
   projectSlug?: string;
+  personal?: boolean;
   pending: boolean;
   error: Error | null;
   onRetry: () => void;
+  onFeedback: (message: string, error?: boolean) => void;
 }) {
   const router = useRouter();
   const client = useQueryClient();
@@ -83,7 +87,7 @@ export function ProjectOverviewContent({
       setUnregistering(false);
     }
   }
-  if (!data && pending && !error) return <ProjectOverviewSkeleton />;
+  if (!data && pending && !error) return <ProjectOverviewSkeleton personal={personal} />;
   if (!data)
     return (
       <View style={styles.card}>
@@ -214,8 +218,10 @@ export function ProjectOverviewContent({
           </Text>
         ))}
       </View>
-      {data.teams && <ProjectTeams teams={data.teams} projectSlug={projectSlug} />}
-      {!!data.description && (
+      {data.teams && (
+        <ProjectTeams teams={data.teams} projectSlug={projectSlug} onFeedback={onFeedback} />
+      )}
+      {!personal && !!data.description && (
         <View style={styles.card}>
           <Text accessibilityRole="header" style={s.heading}>
             Description
@@ -223,7 +229,7 @@ export function ProjectOverviewContent({
           <Text style={s.copy}>{data.description}</Text>
         </View>
       )}
-      {(data.keywords.length > 0 || data.skills.length > 0) && (
+      {!personal && (data.keywords.length > 0 || data.skills.length > 0) && (
         <View style={styles.card}>
           {[
             { title: "Keywords", items: data.keywords },

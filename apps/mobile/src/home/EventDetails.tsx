@@ -55,20 +55,27 @@ export function EventDetails({
   event: initial,
   color,
   onClose,
+  onShow,
+  preview = false,
 }: {
   event: Event;
   color: string;
   onClose: () => void;
+  onShow?: () => void;
+  preview?: boolean;
 }) {
-  const details = useEventDetails();
+  const details = useEventDetails(!preview);
   const registration = useEventRegistration(initial.id);
   const submitting = useRef(false);
   const sharing = useRef(false);
   const { toast, showToast, hideToast } = useToast();
-  const event = details.data?.find((item) => item.id === initial.id) ?? initial;
-  const missing = details.isSuccess && !details.data.some((item) => item.id === initial.id);
+  const event =
+    (preview ? undefined : details.data)?.find((item) => item.id === initial.id) ?? initial;
+  const missing =
+    !preview && details.isSuccess && !details.data.some((item) => item.id === initial.id);
   const action = eventAction(event);
-  const disabled = registration.isPending || details.isFetching || !!details.error || missing;
+  const disabled =
+    registration.isPending || details.isFetching || (!preview && !!details.error) || missing;
   const start = new Date(event.begin_at);
   const days = Math.round((start.getTime() - Date.now()) / 86_400_000);
   const relative =
@@ -99,7 +106,7 @@ export function EventDetails({
     }
   };
   const submit = async () => {
-    if (!action || disabled || submitting.current) return;
+    if (preview || !action || disabled || submitting.current) return;
     submitting.current = true;
     hideToast();
     try {
@@ -126,6 +133,7 @@ export function EventDetails({
       presentationStyle={Platform.OS === "ios" ? "pageSheet" : "fullScreen"}
       allowSwipeDismissal={!registration.isPending}
       onRequestClose={close}
+      onShow={onShow}
     >
       <SafeAreaView
         edges={Platform.OS === "ios" ? ["left", "right"] : ["top", "left", "right"]}
@@ -173,17 +181,17 @@ export function EventDetails({
                   Cancellation closes {event.unsubscription_delay} hours before the event starts.
                 </Text>
               )}
-              {details.isFetching && (
+              {!preview && details.isFetching && (
                 <ActivityIndicator accessibilityLabel="Refreshing event" color={theme.tealText} />
               )}
-              {(details.error || registration.error || missing) && (
+              {!preview && (details.error || registration.error || missing) && (
                 <Text accessibilityRole="alert" style={s.error}>
                   {missing
                     ? "This event is no longer available in your agenda."
                     : (details.error?.message ?? registration.error?.message)}
                 </Text>
               )}
-              {details.error && (
+              {!preview && details.error && (
                 <Button
                   title="Try again"
                   onPress={() => {
@@ -242,7 +250,7 @@ export function EventDetails({
             />
           )}
         </ModalFooter>
-        {toast && <Toast {...toast} bottom={100} />}
+        {toast && !registration.isPending && <Toast {...toast} bottom={100} />}
       </SafeAreaView>
     </Modal>
   );

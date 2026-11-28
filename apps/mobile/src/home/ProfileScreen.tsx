@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { Alert, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
@@ -62,6 +62,7 @@ function AgendaSkeleton() {
 
 export function ProfileScreen({ userId }: { userId?: number | string }) {
   const ownHome = userId === undefined;
+  const { screenshotHomeScroll } = useLocalSearchParams<{ screenshotHomeScroll?: string }>();
   const router = useRouter();
   const client = useQueryClient();
   const { token, loading, logout } = useSession();
@@ -194,6 +195,11 @@ export function ProfileScreen({ userId }: { userId?: number | string }) {
   return (
     <Screen
       scrollUnderStatusBar={ownHome}
+      contentOffset={
+        ownHome && process.env.EXPO_PUBLIC_42GO_SCREENSHOTS === "1" && screenshotHomeScroll === "1"
+          ? { x: 0, y: 20 }
+          : undefined
+      }
       underHeader={!ownHome}
       overlay={toast ? <Toast {...toast} /> : null}
       refreshControl={
@@ -213,6 +219,8 @@ export function ProfileScreen({ userId }: { userId?: number | string }) {
         campus={campus?.name}
         course={course}
         palette={palette}
+        coalition={course ? coalitions.byCourse.get(course.cursus.id) : undefined}
+        coalitionPending={coalitions.loading}
         onCourseChange={setSelectedCursusId}
         savingTitle={titleMutation.isPending}
         onTitleChange={

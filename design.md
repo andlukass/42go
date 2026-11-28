@@ -46,6 +46,23 @@ Whenever a UI change affects content that has a skeleton, update the skeleton in
 the same change. Keep its structure, dimensions, spacing, and visual styling in
 sync with the final content.
 
+## Profile coalition emblem
+
+When the selected cursus has a coalition image, display its white emblem on a
+ribbon in the coalition's accent color at the upper-left edge of the identity
+card. Use the image supplied by the coalition data. While membership is loading,
+show a skeleton matching the ribbon's position and dimensions.
+
+The ribbon opens the coalition's native detail screen. Preserve the official
+Intra's cover, accent color, emblem, score, master, weekly and tournament
+contributors, and striped recent-score rows, adapting its columns to a vertical
+mobile layout. The All coalitions action opens the native ranking in the
+official order. Contributor names open native profiles. All scores opens the native paginated
+score history; Compare opens the native comparison chart using the official
+series, colors and emblems. Let users inspect a date by tapping the chart and
+show or hide each series through its legend. Keep content visible during pull
+to refresh and match loading skeletons to the final sections.
+
 ## Mobile cards
 
 Use the shared `Card` component from `apps/mobile/src/ui.tsx` for titled cards,
@@ -56,6 +73,15 @@ same card surface. Borders inside a card may define a calendar grid or other
 structured content; they do not replace the shared outer card.
 
 ## Action toasts
+
+Toasts enter with an upward slide and fade (500 ms). Respect the system's
+Reduce Motion setting and apply this animation in the shared `Toast` component.
+
+Every user action that changes data must report its outcome with a toast. Show
+a success toast after the server confirms the action, or an error toast if it
+fails. Keep any required confirmation before the action; the toast reports its
+result. This applies to subscriptions, cancellations, project completion,
+giving up a project, and other mutations.
 
 Use the shared `Toast` and `useToast` from `apps/mobile/src/ui.tsx` for action
 feedback. Error toasts use a red background and white text. Success toasts have a turquoise background, white text, a thin white

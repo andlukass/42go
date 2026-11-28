@@ -9,6 +9,7 @@ import {
   View,
 } from "react-native";
 import type { Slot } from "../api";
+import { CircularLoader } from "../CircularLoader";
 import { SkeletonBlock } from "../ui";
 import { calendarDate, calendarTimeZone } from "./calendarTime";
 
@@ -106,9 +107,11 @@ export function DaySchedule({
   onInvalidTime,
   onSelectionChange,
   onCancel,
+  onSlotPress,
   height = slotTimelineHeight,
   refreshControl,
   saving = false,
+  loadingSlotId,
 }: {
   day: Date;
   slots: Slot[];
@@ -117,9 +120,11 @@ export function DaySchedule({
   onInvalidTime: () => void;
   onSelectionChange: (selecting: boolean) => void;
   onCancel: (slot: Slot) => void;
+  onSlotPress?: (slot: Slot) => void;
   height?: number;
   refreshControl?: ScrollViewProps["refreshControl"];
   saving?: boolean;
+  loadingSlotId?: number;
 }) {
   const scroll = useRef<ScrollView>(null);
   const positioned = useRef(false);
@@ -141,16 +146,13 @@ export function DaySchedule({
     if (start.getHours() * 60 + start.getMinutes() !== minutes) return [];
     const end = calendarDate(start.getTime() + slotMs, calendarTimeZone(day));
     const existing = slots.find((slot) => overlapsSlot(slot, start, end));
-    return [{ minutes, start, end, existing, past: start <= now }];
+    return [{ minutes, start, end, existing, past: !!onSlotPress || start <= now }];
   });
   const firstAvailable = rows.findIndex(({ existing, past }) => !existing && !past);
   const firstRow =
     firstAvailable >= 0
       ? Math.max(0, firstAvailable - 2)
-      : Math.max(
-          0,
-          rows.findIndex(({ existing }) => !!existing),
-        );
+      : Math.max(0, rows.findIndex(({ existing }) => !!existing) - (onSlotPress ? 2 : 0));
   const selectedRange = selection
     ? `${formatClock(rows[selection[0]].start)} – ${formatClock(rows[selection[1]].end)}`
     : null;
@@ -251,7 +253,7 @@ export function DaySchedule({
               <View key={minutes} style={schedule.row}>
                 <Pressable
                   accessibilityRole="button"
-                  disabled={!!existing && !past}
+                  disabled={!!onSlotPress || (!!existing && !past)}
                   delayLongPress={holdMs}
                   onPress={() => {
                     if (ignorePress.current) {
@@ -330,15 +332,39 @@ export function DaySchedule({
           {openSlotBlocks(slots, day).map((block) => (
             <View
               key={block.id}
-              style={[schedule.openSlot, { top: block.top, height: block.height }]}
+              style={[
+                schedule.openSlot,
+                { top: block.top, height: block.height },
+                saving && onSlotPress && { opacity: 0.5 },
+              ]}
             >
+              {onSlotPress && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Choose evaluation ${block.label}`}
+                  disabled={saving}
+                  accessibilityState={{
+                    disabled: saving,
+                    busy: saving && (loadingSlotId === undefined || loadingSlotId === block.id),
+                  }}
+                  onPress={() => onSlotPress(block.slot)}
+                  style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
+                />
+              )}
               <Text numberOfLines={1} style={[schedule.slotTime, { paddingRight: 28 }]}>
                 {block.label}
               </Text>
               <Text numberOfLines={1} style={schedule.slotTitle}>
                 Available
               </Text>
-              {Date.parse(block.slot.end_at) > now.getTime() && (
+              {onSlotPress &&
+                saving &&
+                (loadingSlotId === undefined || loadingSlotId === block.id) && (
+                  <View style={{ position: "absolute", top: 12, right: 12 }}>
+                    <CircularLoader label="Loading evaluation time" />
+                  </View>
+                )}
+              {!onSlotPress && Date.parse(block.slot.end_at) > now.getTime() && (
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`Cancel slot ${block.label}`}

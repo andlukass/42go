@@ -20,7 +20,7 @@ function renderHome({ profile, agenda, logtime }) {
   const imports = {
     react: { useState: (initial) => [initial, () => {}] },
     "react/jsx-runtime": { jsx, jsxs: jsx },
-    "expo-router": { useRouter: () => ({}) },
+    "expo-router": { useRouter: () => ({}), useLocalSearchParams: () => ({}) },
     "@tanstack/react-query": { useQueryClient: () => ({}) },
     "react-native": { StyleSheet: { create: (styles) => styles } },
     "../session": { useSession: () => ({ token: {} }) },
@@ -52,7 +52,11 @@ function renderHome({ profile, agenda, logtime }) {
     "./Logtime": { Logtime: "Logtime", LogtimeSkeleton: "LogtimeSkeleton" },
   };
   const exports = {};
-  runInNewContext(source, { exports, require: (name) => imports[name] ?? {} });
+  runInNewContext(source, {
+    exports,
+    process: { env: {} },
+    require: (name) => imports[name] ?? {},
+  });
   const elements = [];
   function walk(element) {
     if (Array.isArray(element)) element.forEach(walk);
@@ -72,6 +76,7 @@ test("Home shows the identity as soon as the profile arrives while slow sections
   const identity = elements.find(({ type }) => type === "ProfileCard");
   assert.equal(identity.props.user, profile);
   assert.equal(identity.props.avatarPending, true);
+  assert.equal(identity.props.coalitionPending, true);
   assert.ok(!elements.some(({ type }) => type === "ProfileCardSkeleton"));
   assert.ok(elements.find(({ type }) => type === "Alumnization").props.pending);
   assert.ok(elements.find(({ type }) => type === "ProfileProgress").props.pace.isPending);

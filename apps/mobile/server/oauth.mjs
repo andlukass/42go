@@ -7,7 +7,7 @@ function send(res, status, body) {
   res.end(JSON.stringify(body));
 }
 const avatarOrigin = "https://cdn.intra.42.fr";
-const avatarTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
+const avatarTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
 const maxAvatarBytes = 1024 * 1024;
 function upstreamError(res, response, message) {
   const retryAfter = response.headers.get("retry-after");
@@ -92,7 +92,7 @@ export async function handle(req, res) {
       photo.password ||
       photo.search ||
       photo.hash ||
-      !/^\/users\/[a-zA-Z0-9/_-]+\.(?:jpe?g|png|webp)$/.test(photo.pathname)
+      !/^\/users\/[a-zA-Z0-9/_-]+\.(?:jpe?g|png|webp|gif)$/i.test(photo.pathname)
     )
       return send(res, 400, { error: "Invalid search photo URL." });
     const session = verifySession(req, res);

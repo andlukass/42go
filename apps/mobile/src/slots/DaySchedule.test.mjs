@@ -30,6 +30,7 @@ function fixture(slots = [], screenshots = false) {
     Date,
     Intl,
     require(name) {
+      if (name === "../CircularLoader") return { CircularLoader: "CircularLoader" };
       if (name === "./calendarTime") return calendarTime;
       if (name === "react")
         return {
@@ -68,7 +69,7 @@ function fixture(slots = [], screenshots = false) {
     },
   });
   const day = new Date(2030, 0, 1);
-  function render() {
+  function render(props = {}) {
     cursor = 0;
     return exports.DaySchedule({
       day,
@@ -78,6 +79,7 @@ function fixture(slots = [], screenshots = false) {
       onDragSelect: (...range) => selected.push(range),
       onInvalidTime: () => assert.fail("Future time"),
       onSelectionChange: (locked) => locks.push(locked),
+      ...props,
     });
   }
   function start(index) {
@@ -178,6 +180,57 @@ test("initial scroll stays at midnight when the day starts available", () => {
   };
   tree.props.children.props.onContentSizeChange();
   assert.equal(offset, 0);
+});
+
+test("evaluation calendars leave an hour above availability without scrolling before midnight", () => {
+  for (const hour of [0, 10, 14]) {
+    const f = fixture([
+      {
+        id: 1,
+        begin_at: new Date(2030, 0, 1, hour).toISOString(),
+        end_at: new Date(2030, 0, 1, hour + 2).toISOString(),
+      },
+    ]);
+    let offset;
+    f.refs[0] = {
+      current: {
+        scrollTo: ({ y }) => {
+          offset = y;
+        },
+      },
+    };
+    const tree = f.render({ onSlotPress: () => {} });
+    tree.props.children.props.onContentSizeChange();
+    assert.equal(offset, Math.max(0, hour * 2 - 2) * 30);
+  }
+});
+
+test("booking dims and disables all evaluation blocks and loads only the selected one", () => {
+  const f = fixture(
+    [10, 14].map((hour, index) => ({
+      id: index + 1,
+      begin_at: new Date(2030, 0, 1, hour).toISOString(),
+      end_at: new Date(2030, 0, 1, hour + 2).toISOString(),
+    })),
+  );
+  const nodes = [];
+  function visit(node) {
+    if (Array.isArray(node)) return node.forEach(visit);
+    if (!node?.props) return;
+    nodes.push(node);
+    visit(node.props.children);
+  }
+  visit(f.render({ onSlotPress: () => {}, saving: true, loadingSlotId: 1 }));
+  const buttons = nodes.filter((node) =>
+    node.props.accessibilityLabel?.startsWith("Choose evaluation"),
+  );
+  assert.equal(buttons.length, 2);
+  assert.ok(buttons.every((node) => node.props.disabled));
+  assert.equal(nodes.filter((node) => node.type === "CircularLoader").length, 1);
+  assert.equal(
+    nodes.filter((node) => node.props.style?.some?.((style) => style?.opacity === 0.5)).length,
+    2,
+  );
 });
 
 test("screenshots always start with unavailable afternoon times before the demo slot", () => {

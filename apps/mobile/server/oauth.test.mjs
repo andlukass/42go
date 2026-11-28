@@ -35,7 +35,11 @@ function broker({ profileId = 42, profileStatus = 200 } = {}) {
       assert.equal(session, "web-cookies");
       return {
         body: Buffer.from("image"),
-        contentType: url.pathname.endsWith(".svg") ? "image/svg+xml" : "image/jpeg",
+        contentType: /\.gif$/i.test(url.pathname)
+          ? "image/gif"
+          : url.pathname.endsWith(".svg")
+            ? "image/svg+xml"
+            : "image/jpeg",
         status: 200,
       };
     },
@@ -71,6 +75,31 @@ test("search photos use the exact CDN source and the signed-in portal cookie ses
   assert.match(response.body.uri, /^data:image\/jpeg;base64,/);
   assert.deepEqual(service.calls, [{ url: photo }]);
   assert.equal((await service.request(sourcePath, "Bearer foreign-token")).status, 401);
+});
+
+test("GIF avatars pass through the authenticated image broker unchanged", async () => {
+  const service = broker();
+  for (const extension of ["gif", "GIF"]) {
+    const source = `${cdn}/users/hash/carolsan.${extension}`;
+    const response = await service.request(`/search-photo?${new URLSearchParams({ source })}`);
+    assert.equal(response.status, 200);
+    assert.equal(
+      response.body.uri,
+      `data:image/gif;base64,${Buffer.from("image").toString("base64")}`,
+    );
+    assert.equal(service.calls.at(-1).url, source);
+  }
+});
+
+test("search photos accept uppercase file extensions without changing the CDN URL", async () => {
+  const service = broker();
+  for (const extension of ["JPG", "JPEG", "PNG", "WEBP"]) {
+    const source = `${cdn}/users/hash/student-.${extension}`;
+    const response = await service.request(`/search-photo?${new URLSearchParams({ source })}`);
+    assert.equal(response.status, 200);
+    assert.equal(response.body.source, source);
+    assert.equal(service.calls.at(-1).url, source);
+  }
 });
 
 test("search photos reject arbitrary hosts, paths and duplicate sources", async () => {

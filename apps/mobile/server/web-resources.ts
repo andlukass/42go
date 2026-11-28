@@ -2,6 +2,12 @@ import type { ServerResponse } from "node:http";
 import { json } from "@42go/portal-server/http";
 import { readPortalPage } from "@42go/portal-server/slots";
 import { load } from "cheerio";
+import {
+  parseCoalitionDetails,
+  parseCoalitionList,
+  parseCoalitionScores,
+  parseCoalitionStats,
+} from "./coalitions.ts";
 
 const intrapy = "https://intrapy.intra.42.fr/api/v1";
 const profileOrigin = "https://profile.intra.42.fr";
@@ -309,6 +315,35 @@ export async function handleWebResources(res: ServerResponse, url: URL, session:
   }
   const page = Number(pageParam);
   try {
+    const stats = /^\/blocs\/([1-9]\d{0,9})\/stats$/.exec(path);
+    if (stats && !url.search) {
+      const body = await portalPage(session, profileOrigin, path, "json");
+      json(res, 200, parseCoalitionStats(body));
+      return true;
+    }
+    const scores = /^\/blocs\/([1-9]\d{0,9})\/coalitions\/([a-z0-9_-]{1,100})\/scores$/.exec(path);
+    if (scores) {
+      if ([...url.searchParams.keys()].some((key) => key !== "page[number]" && key !== "search"))
+        return false;
+      const search = url.searchParams.get("search") ?? "";
+      if (search.length > 200) {
+        json(res, 400, { error: "Search must be 200 characters or fewer." });
+        return true;
+      }
+      const filters = new URLSearchParams({ page: String(page) });
+      if (search) filters.set("search", search);
+      const html = await portalPage(session, profileOrigin, `${path}?${filters}`);
+      json(res, 200, parseCoalitionScores(html));
+      return true;
+    }
+    const coalitionRoute = /^\/blocs\/([1-9]\d{0,9})\/coalitions(?:\/([a-z0-9_-]{1,100}))?$/.exec(
+      path,
+    );
+    if (coalitionRoute && !url.search) {
+      const html = await portalPage(session, profileOrigin, path);
+      json(res, 200, coalitionRoute[2] ? parseCoalitionDetails(html) : parseCoalitionList(html));
+      return true;
+    }
     if (path === "/me" || profile) {
       if (url.search) return false;
       await readProfile(session, res, profile?.[1] ?? profile?.[2] ?? "me");
@@ -388,7 +423,18 @@ export async function handleWebResources(res: ServerResponse, url: URL, session:
         else {
           if (coalitionPage.status !== 200) throw new Error("42 could not load this coalition.");
           const value = JSON.parse(coalitionPage.body);
-          json(res, 200, value?.coalitions_user?.coalition ?? null);
+          const coalition = value?.coalitions_user?.coalition;
+          const bloc = value?.available_blocs?.[0]?.id;
+          json(
+            res,
+            200,
+            coalition
+              ? {
+                  ...coalition,
+                  ...(Number.isSafeInteger(bloc) && bloc > 0 ? { bloc_id: bloc } : {}),
+                }
+              : null,
+          );
         }
         return true;
       }

@@ -18,9 +18,11 @@ import type { PersonalProjectTeam } from "./overview";
 export function ProjectTeams({
   teams,
   projectSlug,
+  onFeedback,
 }: {
   teams: PersonalProjectTeam[];
   projectSlug?: string;
+  onFeedback: (message: string, error?: boolean) => void;
 }) {
   const { token } = useSession();
   const client = useQueryClient();
@@ -31,34 +33,47 @@ export function ProjectTeams({
     if (busy.current || !team.canFinish || !projectSlug) return;
     Alert.alert(
       "Finish project?",
-      `Submit ${team.name} for evaluation? Make sure your final work has been pushed before continuing.`,
+      "This action is irreversible. Once the group is closed, you can no longer make changes to it.",
       [
         { text: "Close", style: "cancel" },
         { text: "Finish project", onPress: () => void finish(team.id) },
       ],
     );
   }
-  async function finish(teamId: string) {
+  function confirmGiveUp(team: PersonalProjectTeam) {
+    if (busy.current || !team.canGiveUp || !projectSlug) return;
+    Alert.alert(
+      "Give up project?",
+      "This action is irreversible. Your group will receive a grade of 0.",
+      [
+        { text: "Close", style: "cancel" },
+        { text: "Give up", style: "destructive", onPress: () => void finish(team.id, "give_up") },
+      ],
+    );
+  }
+  async function finish(teamId: string, action = "finish") {
     if (busy.current || !token || !projectSlug) return;
     busy.current = true;
     setFinishing(teamId);
+    let message = action === "give_up" ? "Project given up." : "Project marked as finished.";
+    let failed = false;
     try {
       await api(
         token.accessToken,
-        `/projects/${projectSlug}/teams/${teamId}/finish`,
+        `/projects/${projectSlug}/teams/${teamId}/${action}`,
         undefined,
         {},
       );
       await client.invalidateQueries({ queryKey: ["42"] });
     } catch (error) {
-      Alert.alert(
-        "Could not finish project",
-        error instanceof Error ? error.message : "Please try again.",
-      );
+      message =
+        error instanceof Error ? error.message : "Could not update project. Please try again.";
+      failed = true;
     } finally {
       busy.current = false;
       setFinishing(undefined);
     }
+    onFeedback(message, failed);
   }
   const router = useRouter();
   return (
@@ -179,6 +194,32 @@ export function ProjectTeams({
                   </View>
                 ))}
               </View>
+            )}
+            {!!team.evaluationSummary && <Text style={s.heading}>{team.evaluationSummary}</Text>}
+            {!!team.evaluationNotice && <Text style={s.copy}>{team.evaluationNotice}</Text>}
+            {team.canScheduleDefense && projectSlug && (
+              <Pressable
+                accessibilityRole="button"
+                style={s.finish}
+                onPress={() =>
+                  router.push({
+                    pathname: "/project-defense",
+                    params: { slug: projectSlug, teamId: team.id },
+                  })
+                }
+              >
+                <Text style={s.finishText}>Subscribe to defense</Text>
+              </Pressable>
+            )}
+            {team.canGiveUp && projectSlug && (
+              <Pressable
+                accessibilityRole="button"
+                disabled={!!finishing}
+                onPress={() => confirmGiveUp(team)}
+                style={[s.finish, { backgroundColor: "#D8636F" }]}
+              >
+                <Text style={s.finishText}>{finishing ? "Saving…" : "Give up"}</Text>
+              </Pressable>
             )}
             {team.canFinish && projectSlug && (
               <Pressable

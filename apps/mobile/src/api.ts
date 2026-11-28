@@ -536,9 +536,13 @@ function eventsOptions(token: string) {
   });
 }
 
-export function useEventDetails() {
+export function useEventDetails(enabled = true) {
   const { token } = useSession();
-  return useQuery({ ...eventsOptions(token?.accessToken ?? ""), enabled: !!token, staleTime: 0 });
+  return useQuery({
+    ...eventsOptions(token?.accessToken ?? ""),
+    enabled: enabled && !!token,
+    staleTime: 0,
+  });
 }
 
 export function useEventRegistration(eventId: number) {

@@ -1,7 +1,7 @@
 import { loadCachedImage } from "./imageCache";
 
 export function isAvatarUri(uri: unknown): uri is string {
-  return typeof uri === "string" && /^data:image\/(jpeg|png|webp);base64,/.test(uri);
+  return typeof uri === "string" && /^data:image\/(jpeg|png|webp|gif);base64,/.test(uri);
 }
 
 export function loadSmallAvatar(
